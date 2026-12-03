@@ -5,6 +5,7 @@ import json
 import numpy as np
 import torch
 from sklearn.metrics import accuracy_score, classification_report, f1_score
+from sklearn.utils.class_weight import compute_class_weight
 from torch.utils.data import DataLoader, TensorDataset
 from transformers import (AutoModelForSequenceClassification, AutoTokenizer,
                           get_linear_schedule_with_warmup)
@@ -37,9 +38,11 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model-name", default="bert-base-uncased",
                    help="ex. distilbert-base-uncased pour aller ~2x plus vite sur CPU")
-    p.add_argument("--epochs", type=int, default=4)
+    p.add_argument("--epochs", type=int, default=6)
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--lr", type=float, default=5e-5)
+    p.add_argument("--no-class-weights", action="store_true",
+                   help="désactive la pondération des classes dans la loss")
     args = p.parse_args()
 
     torch.manual_seed(SEED)
@@ -64,19 +67,32 @@ def main():
     total = len(train_loader) * args.epochs
     scheduler = get_linear_schedule_with_warmup(optimizer, int(0.1 * total), total)
 
-    print(f"Device={device} | train={len(X_train)} test={len(X_test)} | {len(labels)} tags", flush=True)
+    # Poids inversement proportionnels à la fréquence des tags (comme
+    # class_weight="balanced" du modèle 1) pour ne pas ignorer les tags rares.
+    weights = None
+    if not args.no_class_weights:
+        weights = torch.tensor(compute_class_weight(
+            "balanced", classes=np.arange(len(labels)),
+            y=[label2id[y] for y in y_train]), dtype=torch.float, device=device)
+    loss_fn = torch.nn.CrossEntropyLoss(weight=weights)
+
+    print(f"Device={device} | train={len(X_train)} test={len(X_test)} | {len(labels)} tags "
+          f"| class_weights={weights is not None}", flush=True)
     for epoch in range(args.epochs):
         model.train()
         running = 0.0
-        for input_ids, mask, y in train_loader:
-            out = model(input_ids=input_ids.to(device), attention_mask=mask.to(device),
-                        labels=y.to(device))
-            out.loss.backward()
+        for step, (input_ids, mask, y) in enumerate(train_loader, 1):
+            logits = model(input_ids=input_ids.to(device), attention_mask=mask.to(device)).logits
+            loss = loss_fn(logits, y.to(device))
+            loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
             scheduler.step()
             optimizer.zero_grad()
-            running += out.loss.item()
+            running += loss.item()
+            if step % 20 == 0:
+                print(f"  epoch {epoch + 1} step {step}/{len(train_loader)} "
+                      f"loss={running / step:.4f}", flush=True)
         y_pred = [id2label[i] for i in predict(model, test_loader, device)]
         print(f"epoch {epoch + 1}/{args.epochs} loss={running / len(train_loader):.4f} "
               f"acc={accuracy_score(y_test, y_pred):.4f} "
@@ -89,10 +105,11 @@ def main():
         "f1_weighted": f1_score(y_test, y_pred, average="weighted"),
         "model_name": args.model_name,
         "epochs": args.epochs,
+        "class_weights": weights is not None,
     }
     print(metrics)
 
-    out_dir = MODELS_DIR / "bert"
+    out_dir = MODELS_DIR / "girard_etienne_bert"
     out_dir.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(out_dir)
     tokenizer.save_pretrained(out_dir)

@@ -6,3 +6,4 @@ venv/
 # Modèles entraînés (trop lourds pour git, régénérables avec les scripts)
 models/*
 !models/*_metrics.json
+!models/girard_etienne_baseline.joblib

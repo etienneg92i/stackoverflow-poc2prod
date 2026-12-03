@@ -15,13 +15,13 @@ from src.data import MODELS_DIR
 
 @lru_cache
 def _baseline():
-    return joblib.load(MODELS_DIR / "baseline.joblib")
+    return joblib.load(MODELS_DIR / "girard_etienne_baseline.joblib")
 
 
 @lru_cache
 def _bert():
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
-    path = MODELS_DIR / "bert"
+    path = MODELS_DIR / "girard_etienne_bert"
     tok = AutoTokenizer.from_pretrained(path)
     model = AutoModelForSequenceClassification.from_pretrained(path).eval()
     return tok, model

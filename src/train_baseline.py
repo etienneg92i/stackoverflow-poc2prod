@@ -46,9 +46,9 @@ def main():
     print(metrics)
 
     MODELS_DIR.mkdir(exist_ok=True)
-    joblib.dump(model, MODELS_DIR / "baseline.joblib")
+    joblib.dump(model, MODELS_DIR / "girard_etienne_baseline.joblib")
     (MODELS_DIR / "baseline_metrics.json").write_text(json.dumps(metrics, indent=2))
-    print("Modèle sauvegardé dans", MODELS_DIR / "baseline.joblib")
+    print("Modèle sauvegardé dans", MODELS_DIR / "girard_etienne_baseline.joblib")
 
 
 if __name__ == "__main__":
