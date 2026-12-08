@@ -43,3 +43,54 @@ from src.predict import predict_tags
 predict_tags("jQuery click event fires twice", model="baseline", top_k=3)
 # [('jquery', 0.72), ('javascript', 0.24), ...]
 ```
+
+## Déploiement
+
+Le modèle est servi par une API FastAPI ([src/api.py](src/api.py)) avec une page de démo.
+
+| Endpoint | Rôle |
+|---|---|
+| `GET /` | page web : on tape un titre, on obtient le tag et les probabilités |
+| `GET /health` | état du service et modèles chargeables |
+| `POST /predict` | `{"title": "...", "model": "baseline", "top_k": 3}` → tag + top-k |
+| `GET /docs` | documentation Swagger générée automatiquement |
+
+### En local
+
+```bash
+pip install -r requirements-dev.txt
+pytest -q                          # tests de l'API
+uvicorn src.api:app --reload       # http://127.0.0.1:8000
+```
+
+```bash
+curl -X POST localhost:8000/predict -H "Content-Type: application/json" \
+     -d '{"title": "How to parse JSON in Python?"}'
+# {"title": "...", "model": "baseline", "tag": "python", "predictions": [{"tag": "python", "probability": 0.99}, ...]}
+```
+
+BERT est proposé automatiquement si `models/girard_etienne_bert/` et `torch` sont présents.
+
+### Avec Docker
+
+```bash
+docker build -t so-tagger .
+docker run -p 8000:8000 so-tagger
+```
+
+L'image ne contient que le modèle baseline et ses dépendances (`requirements-api.txt`, sans torch) :
+elle reste légère et démarre en quelques secondes. `scikit-learn` y est épinglé sur la version
+qui a produit le `.joblib`, sinon le chargement du modèle peut échouer.
+
+### Intégration continue
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) lance à chaque push / PR :
+1. les tests `pytest` ;
+2. la construction de l'image Docker, puis un test de fumée (`/health` et une prédiction).
+
+### Mise en ligne (Render)
+
+[render.yaml](render.yaml) décrit le service. Sur [render.com](https://render.com) :
+*New → Blueprint*, choisir ce repo. Render construit le Dockerfile, vérifie `/health`
+et redéploie à chaque push sur `main`. Le plan gratuit met le service en veille après
+15 min d'inactivité : la première requête suivante prend ~30 s.

@@ -1,0 +1,8 @@
+# Blueprint Render : déploie l'image Docker du repo (plan gratuit).
+services:
+  - type: web
+    name: stackoverflow-tagger
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true

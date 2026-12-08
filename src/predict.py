@@ -43,7 +43,7 @@ def predict_tags(title: str, model: str = "baseline", top_k: int = 3):
     else:
         raise ValueError("model doit être 'baseline' ou 'bert'")
     idx = np.argsort(probs)[::-1][:top_k]
-    return [(classes[i], float(probs[i])) for i in idx]
+    return [(str(classes[i]), float(probs[i])) for i in idx]
 
 
 def main():

@@ -1,0 +1,8 @@
+# Dépendances pour servir l'API (modèle baseline, sans torch).
+# scikit-learn est épinglé sur la version qui a produit girard_etienne_baseline.joblib.
+fastapi>=0.115
+uvicorn[standard]>=0.30
+scikit-learn==1.8.0
+joblib>=1.4
+numpy>=2.0
+pandas>=2.2

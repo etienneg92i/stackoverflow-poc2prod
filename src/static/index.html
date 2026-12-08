@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StackOverflow tag predictor</title>
+<style>
+  :root { --fg: #1d1d1f; --muted: #6e6e73; --accent: #e8590c; --bg: #fafafa; --card: #fff; --line: #e5e5e5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 640px; margin: 8vh auto; padding: 0 20px; }
+  h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
+  p.sub { color: var(--muted); margin: 0 0 1.5rem; }
+  form { display: flex; flex-direction: column; gap: .75rem; }
+  input[type=text] { font: inherit; padding: .75rem .9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+  input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .row { display: flex; gap: .75rem; align-items: center; }
+  select, button { font: inherit; padding: .6rem .9rem; border-radius: 8px; border: 1px solid var(--line); background: var(--card); }
+  button { background: var(--accent); color: #fff; border-color: var(--accent); cursor: pointer; margin-left: auto; }
+  button:disabled { opacity: .6; cursor: wait; }
+  #result { margin-top: 1.75rem; }
+  .tag { display: inline-block; font-weight: 600; font-size: 1.25rem; padding: .2rem .7rem; border-radius: 6px; background: #fff1e8; color: #b8460a; }
+  .bar { display: grid; grid-template-columns: 7.5rem 1fr 3rem; gap: .6rem; align-items: center; margin: .45rem 0; font-size: .95rem; }
+  .bar .track { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+  .bar .fill { height: 100%; background: var(--accent); }
+  .bar .pct { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .err { color: #c92a2a; }
+  footer { margin-top: 3rem; font-size: .85rem; color: var(--muted); }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>StackOverflow tag predictor</h1>
+  <p class="sub">Tapez le titre d'une question, le modèle prédit son tag principal parmi les 20 plus fréquents.</p>
+
+  <form id="f">
+    <input type="text" id="title" placeholder="How to parse JSON in Python?" maxlength="300" required autofocus>
+    <div class="row">
+      <label for="model">Modèle</label>
+      <select id="model"><option value="baseline">TF-IDF + régression logistique</option></select>
+      <button type="submit" id="go">Prédire</button>
+    </div>
+  </form>
+
+  <div id="result" aria-live="polite"></div>
+
+  <footer>API : <a href="/docs">/docs</a> · <a href="/health">/health</a></footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+
+fetch("/health").then(r => r.json()).then(h => {
+  if (h.models.includes("bert")) {
+    $("model").insertAdjacentHTML("beforeend", '<option value="bert">BERT fine-tuné</option>');
+  }
+});
+
+$("f").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const title = $("title").value.trim();
+  if (!title) return;
+  $("go").disabled = true;
+  try {
+    const r = await fetch("/predict", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, model: $("model").value, top_k: 5 }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Requête invalide");
+    const esc = (s) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    $("result").innerHTML =
+      `<p>Tag prédit : <span class="tag">${esc(data.tag)}</span></p>` +
+      data.predictions.map(p => `
+        <div class="bar"><span>${esc(p.tag)}</span>
+          <div class="track"><div class="fill" style="width:${(p.probability * 100).toFixed(1)}%"></div></div>
+          <span class="pct">${Math.round(p.probability * 100)} %</span></div>`).join("");
+  } catch (err) {
+    $("result").innerHTML = `<p class="err">${err.message}</p>`;
+  } finally {
+    $("go").disabled = false;
+  }
+});
+</script>
+</body>
+</html>
