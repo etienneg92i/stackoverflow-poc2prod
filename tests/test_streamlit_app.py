@@ -12,8 +12,9 @@ def run_app():
 
 def test_app_starts_with_empty_state():
     at = run_app()
-    assert at.title[0].value == "StackOverflow Tag Predictor"
-    assert any("Saisissez un titre" in i.value for i in at.info)
+    text = " ".join(m.value for m in at.markdown)
+    assert "Tag Predictor" in text
+    assert "Tapez un titre" in text
 
 
 def test_single_prediction():
@@ -21,8 +22,7 @@ def test_single_prediction():
     at.text_input(key="title").set_value("How to parse JSON in Python?").run()
     assert not at.exception, at.exception
     assert not at.error
-    assert any("python" in m.value for m in at.markdown)
-    assert at.metric[0].label == "Confiance"
+    assert any("tag-big" in m.value and "python" in m.value for m in at.markdown)
 
 
 def test_batch_prediction():
@@ -38,7 +38,7 @@ def test_batch_prediction():
 def test_falls_back_to_local_models_when_api_is_down(monkeypatch):
     monkeypatch.setenv("API_URL", "http://127.0.0.1:9")   # port fermé
     at = run_app()
-    assert any("API injoignable" in w.value for w in at.warning)
+    assert any("API injoignable" in m.value for m in at.markdown)
     at.text_input(key="title").set_value("Java NullPointerException when calling method").run()
     assert not at.exception, at.exception
-    assert any("java" in m.value for m in at.markdown)
+    assert any("tag-big" in m.value and "java" in m.value for m in at.markdown)

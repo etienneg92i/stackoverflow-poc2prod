@@ -5,7 +5,10 @@
 
 Si API_URL est défini mais que l'API ne répond pas, l'app bascule sur les modèles locaux.
 """
+import html
+import math
 import os
+from pathlib import Path
 
 import altair as alt
 import pandas as pd
@@ -17,6 +20,9 @@ MAX_TITLES = 1000          # par lot dans l'interface
 API_CHUNK = 100            # limite de l'API par requête
 LOW_CONFIDENCE = 0.40
 MODEL_COLORS = {"baseline": "#257de0", "bert": "#f47230"}   # palette validée (CVD-safe)
+SHORT_NAMES = {"baseline": "TF-IDF", "bert": "BERT"}
+CSS = Path(__file__).parent / "assets" / "style.css"
+REPO_URL = "https://github.com/etienneg92i/stackoverflow-poc2prod"
 EXAMPLES = [
     "How to parse JSON in Python?",
     "jQuery click event fires twice",
@@ -124,47 +130,87 @@ def predict(titles: tuple[str, ...], model: str, top_k: int, api_url: str = API_
     return get_backend(api_url)[0].predict(list(titles), model, top_k)
 
 
-# ---------------------------------------------------------------- rendu
+# ---------------------------------------------------------------- composants visuels
+
+TAG_ICON = ('<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" '
+            'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+            '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/>'
+            '<circle cx="7" cy="7" r="1.4" fill="#fff"/></svg>')
+
+
+def raw(markup: str):
+    """Affiche du HTML. Tout sur une ligne : le markdown ne doit pas y voir de bloc de code."""
+    st.markdown(" ".join(line.strip() for line in markup.splitlines()), unsafe_allow_html=True)
+
+
+def esc(text) -> str:
+    return html.escape(str(text))
+
+
+def fr_pct(value, decimals=0) -> str:
+    """0.596 -> '59,6 %' (format français)."""
+    if value is None:
+        return "–"
+    return f"{value * 100:.{decimals}f}".replace(".", ",") + " %"
+
 
 def hbar_chart(df, value, value_title, color, fmt, x_max):
     """Barres horizontales triées, valeur écrite au bout de chaque barre (pas d'axe X)."""
+    order = df.sort_values(value, ascending=False)["tag"].tolist()
+    df = df.assign(track=x_max / 1.12)   # piste grise = valeur maximale possible
     base = alt.Chart(df).encode(
-        y=alt.Y("tag:N", sort="-x", title=None, scale=alt.Scale(paddingInner=0.38),
-                axis=alt.Axis(ticks=False, domain=False, labelFontSize=13, labelPadding=8,
-                              labelOverlap=False)),
+        y=alt.Y("tag:N", sort=order, title=None, scale=alt.Scale(paddingInner=0.4),
+                axis=alt.Axis(ticks=False, domain=False, labelFontSize=13, labelPadding=10,
+                              labelOverlap=False, labelLimit=0, labelColor="#3f3f46",
+                              labelFont="JetBrains Mono")),
         x=alt.X(f"{value}:Q", axis=None, scale=alt.Scale(domain=[0, x_max])),
         tooltip=[alt.Tooltip("tag:N", title="Tag"),
                  alt.Tooltip(f"{value}:Q", title=value_title, format=fmt)],
     )
+    track = alt.Chart(df).mark_bar(color="#f1f1f4", cornerRadius=4).encode(
+        y=alt.Y("tag:N", sort=order),
+        x=alt.X("track:Q", axis=None, scale=alt.Scale(domain=[0, x_max])))
     bars = base.mark_bar(color=color, cornerRadiusEnd=4)
-    labels = base.mark_text(align="left", dx=6, fontSize=12, color="#555").encode(
-        text=alt.Text(f"{value}:Q", format=fmt))
-    return (bars + labels).properties(height=32 * len(df) + 8).configure_view(stroke=None)
+    labels = base.mark_text(align="left", dx=6, fontSize=12, fontWeight=600,
+                            color="#52525b").encode(text=alt.Text(f"{value}:Q", format=fmt))
+    return ((track + bars + labels).properties(height=30 * len(df) + 6, background="transparent")
+            .configure_view(stroke=None)
+            .configure(locale={"number": {"decimal": ",", "thousands": " ",
+                                          "grouping": [3], "currency": ["", " €"],
+                                          "percent": " %"}}))
 
 
-def proba_chart(preds, color):
-    df = pd.DataFrame(preds, columns=["tag", "probability"])
-    return hbar_chart(df, "probability", "Probabilité", color, ".0%", 1.12)
+def ring(prob: float, color: str) -> str:
+    c = 2 * math.pi * 38
+    return (f'<div class="ring"><svg width="92" height="92">'
+            f'<circle cx="46" cy="46" r="38" fill="none" stroke="#eeeef2" stroke-width="8"/>'
+            f'<circle cx="46" cy="46" r="38" fill="none" stroke="{color}" stroke-width="8" '
+            f'stroke-linecap="round" stroke-dasharray="{prob * c:.1f} {c:.1f}"/></svg>'
+            f'<div class="val"><div><b>{fr_pct(prob)}</b><small>confiance</small></div></div></div>')
 
 
-def tag_badge(tag: str, color: str) -> str:
-    return (f'<span style="display:inline-block;padding:.15rem .75rem;border-radius:8px;'
-            f'font-weight:600;font-size:1.6rem;background:{color}1a;color:#1d1d1f;'
-            f'border-left:5px solid {color}">{tag}</span>')
-
-
-def show_result(preds, model_id, model_name):
+def show_result(preds, model_id, info):
     tag, prob = preds[0]
     color = MODEL_COLORS[model_id]
-    with st.container(border=True):
-        st.caption(model_name)
-        left, right = st.columns([3, 2], vertical_alignment="center")
-        left.markdown(tag_badge(tag, color), unsafe_allow_html=True)
-        right.metric("Confiance", f"{prob:.0%}")
+    with st.container(key=f"card-res-{model_id}"):
+        raw(f"""
+            <div class="res-head">
+              <span class="dot" style="background:{color}"></span>
+              <span class="name">{esc(info['name'])}</span>
+              <span class="chip">{esc(info['kind'])}</span>
+            </div>
+            <div class="res-main">
+              <div><div class="lbl">Tag prédit</div>
+                <span class="tag-big" style="background:{color}17;box-shadow:inset 0 0 0 1px {color}40">
+                  {esc(tag)}</span></div>
+              {ring(prob, color)}
+            </div>""")
         if prob < LOW_CONFIDENCE:
-            st.caption(":material/info: Confiance faible : le titre est peut-être ambigu "
-                       "ou ne relève d'aucun des 20 tags connus.")
-        st.altair_chart(proba_chart(preds, color), width="stretch")
+            raw('<div class="low">Confiance faible : le titre est peut-être ambigu '
+                'ou ne relève d\'aucun des 20 tags connus.</div>')
+        df = pd.DataFrame(preds, columns=["tag", "probability"])
+        st.altair_chart(hbar_chart(df, "probability", "Probabilité", color, ".0%", 1.12),
+                        width="stretch")
 
 
 def run_or_error(fn, *args):
@@ -180,7 +226,8 @@ def run_or_error(fn, *args):
 # ---------------------------------------------------------------- page
 
 st.set_page_config(page_title="StackOverflow Tag Predictor", page_icon=":material/sell:",
-                   layout="centered")
+                   layout="wide")
+st.html(f"<style>{CSS.read_text(encoding='utf-8')}</style>")
 
 backend, warning = get_backend(API_URL)
 try:
@@ -193,33 +240,54 @@ if not available:
     st.error("Aucun modèle n'est disponible sur ce serveur.")
     st.stop()
 
+# --- Barre latérale : identité, état du service, liens
 with st.sidebar:
-    st.header("Réglages")
-    compare = False
-    if len(available) > 1:
-        compare = st.toggle("Comparer les modèles", value=True,
-                            help="Affiche côte à côte la prédiction de chaque modèle.")
-    model = st.radio("Modèle", available, format_func=lambda m: models[m]["name"],
-                     disabled=compare)
-    top_k = st.slider("Nombre de tags affichés", 1, 10, 5)
-
-    st.divider()
+    raw(f"""<div class="brand"><div class="logo">{TAG_ICON}</div>
+            <div><b>Tag Predictor</b><small>From PoC to Prod · EPF 5A</small></div></div>""")
     if warning:
-        st.warning(warning, icon=":material/warning:")
+        state = ("#d97706", "#fde9c8", "Mode local (secours)", esc(warning))
     elif backend.mode == "api":
-        st.success(f"Connecté à l'API  \n`{backend.url}`", icon=":material/cloud_done:")
-        st.markdown(f"[Documentation de l'API]({backend.url}/docs)")
+        state = ("#16a34a", "#d7f2e0", "API connectée", f"<code>{esc(backend.url)}</code>")
     else:
-        st.info("Modèles chargés localement dans l'application.", icon=":material/memory:")
-    st.caption("Projet *From PoC to Prod* · EPF 5A")
+        state = ("#257de0", "#d9e8fa", "Mode local", "Modèles chargés dans l'application.")
+    raw(f"""<div class="status" style="--c:{state[0]};--halo:{state[1]}">
+            <span class="pulse"></span><div><b>{state[2]}</b>{state[3]}</div></div>""")
+    st.write("")
+    st.markdown("**Modèles servis**")
+    for m in available:
+        raw(f'<div class="side-model"><span class="dot" style="background:{MODEL_COLORS[m]}">'
+            f'</span><b>{SHORT_NAMES[m]}</b><span class="chip">{esc(models[m]["kind"])}</span></div>')
+    st.write("")
+    if backend.mode == "api":
+        st.link_button("Documentation de l'API", f"{backend.url}/docs",
+                       icon=":material/api:", width="stretch")
+    st.link_button("Code source", REPO_URL, icon=":material/code:", width="stretch")
 
-st.title("StackOverflow Tag Predictor")
-st.markdown("Tapez le titre d'une question : le modèle prédit son **tag principal** "
-            "parmi les 20 plus fréquents de StackOverflow.")
+# --- En-tête
+best = max((m for m in models.values() if m["accuracy"]), key=lambda m: m["accuracy"],
+           default=None)
+best_acc = fr_pct(best["accuracy"]) if best else "–"
+raw(f"""
+<div class="hero">
+  <span class="eyebrow">{TAG_ICON.replace('width="20" height="20"', 'width="13" height="13"')}
+    Classification de questions</span>
+  <div class="title">StackOverflow <span>Tag Predictor</span></div>
+  <p>Collez le titre d'une question : le modèle devine son tag principal parmi les
+     20 plus fréquents de StackOverflow, avec la probabilité de chaque tag.</p>
+  <div class="stats">
+    <div class="stat"><b>20</b><small>tags reconnus</small></div>
+    <div class="stat"><b>{len(available)}</b><small>modèle{'s' if len(available) > 1 else ''} en ligne</small></div>
+    <div class="stat"><b>~3 300</b><small>questions d'entraînement</small></div>
+    <div class="stat"><b>{best_acc}</b><small>meilleure accuracy</small></div>
+  </div>
+</div>""")
 
 tab_single, tab_batch, tab_models = st.tabs([
     ":material/search: Prédire", ":material/table_rows: Plusieurs titres",
-    ":material/analytics: Modèles"])
+    ":material/insights: Modèles"])
+
+choices = (["compare"] if len(available) > 1 else []) + available
+label_of = {"compare": "Comparer les deux", **SHORT_NAMES}
 
 # --- Un titre
 with tab_single:
@@ -227,72 +295,90 @@ with tab_single:
         if st.session_state.example:
             st.session_state.title = st.session_state.example
 
-    st.text_input("Titre de la question", key="title", max_chars=300,
-                  placeholder="How to parse JSON in Python?",
-                  help="Appuyez sur Entrée pour lancer la prédiction.")
-    st.pills("Exemples", EXAMPLES, key="example", on_change=_use_example)
+    with st.container(key="card-input"):
+        raw('<p class="card-title">Votre question</p>')
+        st.text_input("Titre de la question", key="title", max_chars=300,
+                      placeholder="Ex. : How to parse JSON in Python?",
+                      label_visibility="collapsed")
+        st.pills("Ou essayez un exemple", EXAMPLES, key="example", on_change=_use_example)
+        c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
+        with c1:
+            mode = st.segmented_control("Modèle", choices, default=choices[0],
+                                        format_func=label_of.get, key="mode")
+        with c2:
+            top_k = st.slider("Tags affichés", 1, 10, 5)
+    mode = mode or choices[0]
 
     title = st.session_state.title.strip()
     if title:
-        to_run = available if compare else [model]
+        to_run = available if mode == "compare" else [mode]
         results = {}
         with st.spinner("Prédiction…"):
             for m in to_run:
-                results[m] = run_or_error(predict, (title,), m, top_k)
-        results = {m: r[0] for m, r in results.items() if r}
+                r = run_or_error(predict, (title,), m, top_k)
+                if r:
+                    results[m] = r[0]
 
         if len(results) == 2:
             tags = {r[0][0] for r in results.values()}
             if len(tags) == 1:
-                st.success(f"Les deux modèles s'accordent sur **{tags.pop()}**.",
-                           icon=":material/check_circle:")
+                raw(f'<div class="verdict ok"><span class="ico">✓</span>'
+                    f'<span>Les deux modèles s\'accordent sur <b>{esc(tags.pop())}</b>.</span></div>')
             else:
-                st.warning("Les modèles ne sont pas d'accord sur ce titre.",
-                           icon=":material/compare_arrows:")
-            cols = st.columns(2)
-            for col, (m, preds) in zip(cols, results.items()):
-                with col:
-                    show_result(preds, m, models[m]["name"])
-        else:
-            for m, preds in results.items():
-                show_result(preds, m, models[m]["name"])
+                raw('<div class="verdict ko"><span class="ico">≠</span>'
+                    '<span>Les modèles ne sont <b>pas d\'accord</b> sur ce titre.</span></div>')
+        cols = st.columns(len(results) or 1)
+        for col, (m, preds) in zip(cols, results.items()):
+            with col:
+                show_result(preds, m, models[m])
     else:
-        st.info("Saisissez un titre ou cliquez sur un exemple.", icon=":material/keyboard:")
+        raw("""<div class="empty"><div class="big">⌨</div>
+               <b>Tapez un titre</b> puis Entrée, ou cliquez sur un exemple.<br>
+               Le tag prédit et les probabilités s'afficheront ici.</div>""")
 
 # --- Lot de titres
 with tab_batch:
-    st.markdown("Classez d'un coup jusqu'à 1 000 titres, puis téléchargez le résultat en CSV.")
-    source = st.segmented_control("Source", ["Coller des titres", "Importer un CSV"],
-                                  default="Coller des titres", label_visibility="collapsed")
-    titles = []
-    if source == "Importer un CSV":
-        up = st.file_uploader("Fichier CSV", type="csv")
-        if up is not None:
-            try:
-                df_in = pd.read_csv(up)
-            except Exception as e:  # noqa: BLE001
-                st.error(f"Lecture du CSV impossible : {e}")
-                df_in = None
-            if df_in is not None and len(df_in.columns):
-                cols = list(df_in.columns)
-                col = st.selectbox("Colonne contenant les titres", cols,
-                                   index=cols.index("title") if "title" in cols else 0)
-                titles = df_in[col].dropna().astype(str).tolist()
-    else:
-        text = st.text_area("Un titre par ligne", height=180,
-                            placeholder="\n".join(EXAMPLES[:3]))
-        titles = text.splitlines()
+    with st.container(key="card-batch-input"):
+        raw('<p class="card-title">Classer plusieurs titres</p>')
+        st.caption("Jusqu'à 1 000 titres, collés ou importés depuis un CSV. "
+                   "Le résultat se télécharge en CSV.")
+        source = st.segmented_control("Source", ["Coller des titres", "Importer un CSV"],
+                                      default="Coller des titres",
+                                      label_visibility="collapsed")
+        titles = []
+        if source == "Importer un CSV":
+            up = st.file_uploader("Fichier CSV", type="csv")
+            if up is not None:
+                try:
+                    df_in = pd.read_csv(up)
+                except Exception as e:  # noqa: BLE001
+                    st.error(f"Lecture du CSV impossible : {e}")
+                    df_in = None
+                if df_in is not None and len(df_in.columns):
+                    cols = list(df_in.columns)
+                    col = st.selectbox("Colonne contenant les titres", cols,
+                                       index=cols.index("title") if "title" in cols else 0)
+                    titles = df_in[col].dropna().astype(str).tolist()
+        else:
+            text = st.text_area("Un titre par ligne", height=170,
+                                placeholder="\n".join(EXAMPLES[:3]))
+            titles = text.splitlines()
 
-    titles = [t.strip()[:300] for t in titles if t.strip()]
-    if len(titles) > MAX_TITLES:
-        st.warning(f"{len(titles)} titres : seuls les {MAX_TITLES} premiers seront classés.")
-        titles = titles[:MAX_TITLES]
+        titles = [t.strip()[:300] for t in titles if t.strip()]
+        if len(titles) > MAX_TITLES:
+            st.warning(f"{len(titles)} titres : seuls les {MAX_TITLES} premiers seront classés.")
+            titles = titles[:MAX_TITLES]
 
-    batch_model = st.radio("Modèle", available, key="batch_model", horizontal=True,
-                           format_func=lambda m: models[m]["name"],
-                           index=available.index(model))
-    if st.button(f"Classer {len(titles)} titre{'s' if len(titles) > 1 else ''}",
-                 type="primary", disabled=not titles, icon=":material/play_arrow:"):
+        c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
+        with c1:
+            batch_model = st.segmented_control(
+                "Modèle", available, key="batch_model", format_func=SHORT_NAMES.get,
+                default="bert" if "bert" in available else available[0]) or available[0]
+        with c2:
+            go = st.button(f"Classer {len(titles)} titre{'s' if len(titles) > 1 else ''}",
+                           type="primary", disabled=not titles, icon=":material/bolt:",
+                           width="stretch")
+    if go:
         with st.spinner("Classement en cours…"):
             preds = run_or_error(predict, tuple(titles), batch_model, 3)
         if preds:
@@ -300,55 +386,69 @@ with tab_batch:
                 "titre": titles,
                 "tag": [p[0][0] for p in preds],
                 "confiance": [p[0][1] for p in preds],
-                "alternatives": [", ".join(f"{t} ({q:.0%})" for t, q in p[1:]) for p in preds],
+                "alternatives": [", ".join(f"{t} ({fr_pct(q)})" for t, q in p[1:]) for p in preds],
             })
             st.session_state.batch_model_used = batch_model
 
     if "batch" in st.session_state:
         df = st.session_state.batch
         used = st.session_state.batch_model_used
-        st.dataframe(df, hide_index=True, width="stretch", column_config={
-            "titre": st.column_config.TextColumn("Titre", width="medium"),
-            "tag": st.column_config.TextColumn("Tag prédit"),
-            "confiance": st.column_config.ProgressColumn(
-                "Confiance", format="percent", min_value=0, max_value=1),
-            "alternatives": st.column_config.TextColumn("Autres tags probables", width="medium"),
-        })
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Titres classés", len(df))
-        c2.metric("Tags distincts", df["tag"].nunique())
-        c3.metric("Confiance moyenne", f"{df['confiance'].mean():.0%}")
-
-        counts = df["tag"].value_counts().rename_axis("tag").reset_index(name="titres")
-        st.markdown("**Répartition des tags prédits**")
-        st.altair_chart(hbar_chart(counts, "titres", "Titres", MODEL_COLORS[used], "d",
-                                   counts["titres"].max() * 1.12), width="stretch")
-
-        st.download_button("Télécharger le CSV", df.to_csv(index=False).encode("utf-8"),
-                           file_name="predictions_tags.csv", mime="text/csv",
-                           icon=":material/download:")
+        with st.container(key="card-batch-results"):
+            c1, c2 = st.columns([3, 1], vertical_alignment="center")
+            c1.markdown(f'<p class="card-title">Résultats · {esc(models[used]["name"])}</p>',
+                        unsafe_allow_html=True)
+            c2.download_button("Télécharger CSV", df.to_csv(index=False).encode("utf-8"),
+                               file_name="predictions_tags.csv", mime="text/csv",
+                               icon=":material/download:", width="stretch")
+            k1, k2, k3 = st.columns(3)
+            k1.metric("Titres classés", len(df))
+            k2.metric("Tags distincts", df["tag"].nunique())
+            k3.metric("Confiance moyenne", fr_pct(df["confiance"].mean()))
+            st.dataframe(df, hide_index=True, width="stretch", column_config={
+                "titre": st.column_config.TextColumn("Titre", width="large"),
+                "tag": st.column_config.TextColumn("Tag prédit"),
+                "confiance": st.column_config.ProgressColumn(
+                    "Confiance", format="percent", min_value=0, max_value=1),
+                "alternatives": st.column_config.TextColumn("Autres tags probables",
+                                                            width="medium"),
+            })
+            counts = df["tag"].value_counts().rename_axis("tag").reset_index(name="titres")
+            raw('<p class="card-title" style="margin-top:.8rem">Répartition des tags prédits</p>')
+            st.altair_chart(hbar_chart(counts, "titres", "Titres", MODEL_COLORS[used], "d",
+                                       counts["titres"].max() * 1.12), width="stretch")
 
 # --- Modèles
 with tab_models:
-    st.markdown(
-        "Les modèles ont été entraînés sur `stackoverflow_posts.csv` : on garde le tag principal "
-        "de chaque post et les **20 tags les plus fréquents** (~3 300 posts), avec un split "
-        "train/test 80/20 stratifié. Les scores ci-dessous sont mesurés sur le jeu de test.")
-    table = pd.DataFrame([{
-        "Modèle": m["name"], "Type": m["kind"],
-        "Disponible": "Oui" if m["available"] else "Non",
-        "Accuracy": m["accuracy"], "F1 macro": m["f1_macro"], "F1 pondéré": m["f1_weighted"],
-    } for m in models.values()])
-    pct = st.column_config.NumberColumn(format="percent")
-    st.dataframe(table, hide_index=True, width="stretch",
-                 column_config={"Accuracy": pct, "F1 macro": pct, "F1 pondéré": pct})
-    st.caption("Le F1 macro donne le même poids à chaque tag : il pénalise un modèle qui "
-               "néglige les tags rares. Sans GPU, BERT n'est pas déployé par défaut "
-               "(~400 Mo + torch).")
+    raw("""<p style="color:#52525b;max-width:760px">Entraînés sur <code>stackoverflow_posts.csv</code> :
+           on garde le tag principal de chaque question et les <b>20 tags les plus fréquents</b>
+           (~3 300 questions), split train/test 80/20 stratifié. Scores mesurés sur le jeu de test.</p>""")
+    cols = st.columns(len(models))
+    for col, m in zip(cols, models.values()):
+        with col, st.container(key=f"card-model-{m['id']}"):
+            pct = lambda v: fr_pct(v, 1)  # noqa: E731
+            dispo = ('<span class="chip on">En ligne</span>' if m["available"]
+                     else '<span class="chip off">Non déployé</span>')
+            raw(f"""
+                <div class="model-card" style="--c:{MODEL_COLORS.get(m['id'], '#999')}">
+                  <h4>{esc(m['name'])}</h4>
+                  <div class="sub"><span class="chip">{esc(m['kind'])}</span>{dispo}</div>
+                  <div class="kpis">
+                    <div class="kpi"><b>{pct(m['accuracy'])}</b><small>Accuracy</small></div>
+                    <div class="kpi"><b>{pct(m['f1_macro'])}</b><small>F1 macro</small></div>
+                    <div class="kpi"><b>{pct(m['f1_weighted'])}</b><small>F1 pondéré</small></div>
+                  </div>
+                </div>""")
+    st.caption("Accuracy : part des titres bien classés. F1 macro : moyenne du F1 de chaque tag, "
+               "chaque tag ayant le même poids, il pénalise un modèle qui néglige les tags rares.")
 
-    try:
-        tag_list = fetch_tags(API_URL)
-        st.markdown(f"**Les {len(tag_list)} tags reconnus**")
-        st.markdown(" ".join(f":gray-badge[{t}]" for t in tag_list))
-    except BackendError as e:
-        st.caption(f"Liste des tags indisponible : {e}")
+    with st.container(key="card-tags"):
+        try:
+            tag_list = fetch_tags(API_URL)
+            raw(f'<p class="card-title">Les {len(tag_list)} tags reconnus</p>')
+            raw('<div class="tags">' + "".join(f"<span>{esc(t)}</span>" for t in tag_list)
+                + "</div>")
+        except BackendError as e:
+            st.caption(f"Liste des tags indisponible : {e}")
+
+raw(f"""<div class="foot">Projet <i>From PoC to Prod</i> · EPF 5A ·
+        <a href="{REPO_URL}" target="_blank">GitHub</a></div>""")
