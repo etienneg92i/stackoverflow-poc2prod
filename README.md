@@ -52,14 +52,17 @@ Le modèle est servi par une API FastAPI ([src/api.py](src/api.py)) avec une pag
 |---|---|
 | `GET /` | page web : on tape un titre, on obtient le tag et les probabilités |
 | `GET /health` | état du service et modèles chargeables |
+| `GET /models` | modèles connus, disponibilité et métriques de test |
+| `GET /tags` | les 20 tags que l'API sait prédire |
 | `POST /predict` | `{"title": "...", "model": "baseline", "top_k": 3}` → tag + top-k |
+| `POST /predict/batch` | `{"titles": ["...", "..."], "model": "baseline", "top_k": 3}` (≤ 100 titres) |
 | `GET /docs` | documentation Swagger générée automatiquement |
 
 ### En local
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -q                          # tests de l'API
+pytest -q                          # tests de l'API et de l'app Streamlit
 uvicorn src.api:app --reload       # http://127.0.0.1:8000
 ```
 
@@ -70,6 +73,21 @@ curl -X POST localhost:8000/predict -H "Content-Type: application/json" \
 ```
 
 BERT est proposé automatiquement si `models/girard_etienne_bert/` et `torch` sont présents.
+
+### Interface Streamlit
+
+[streamlit_app.py](streamlit_app.py) : prédiction d'un titre (avec exemples, top-k en graphe
+et comparaison baseline / BERT côte à côte), classement d'un lot de titres (collés ou CSV)
+avec export CSV, et onglet présentant les métriques des modèles.
+
+```bash
+pip install -r requirements-app.txt
+streamlit run streamlit_app.py                                  # modèles chargés dans l'app
+API_URL=http://127.0.0.1:8000 streamlit run streamlit_app.py    # passe par l'API FastAPI
+```
+
+Si `API_URL` est défini mais que l'API ne répond pas, l'app bascule sur les modèles locaux
+et l'indique dans la barre latérale.
 
 ### Avec Docker
 

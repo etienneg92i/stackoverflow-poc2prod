@@ -32,5 +32,6 @@ jobs:
           curl -sf -X POST localhost:8000/predict \
             -H 'Content-Type: application/json' \
             -d '{"title": "How to parse JSON in Python?"}' | tee /dev/stderr | grep -q '"tag":"python"'
+          curl -sf localhost:8000/models | tee /dev/stderr | grep -q '"accuracy":0\.'
       - if: failure()
         run: docker logs api

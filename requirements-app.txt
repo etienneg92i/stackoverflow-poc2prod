@@ -1,0 +1,4 @@
+# Interface Streamlit (inclut les dépendances du modèle baseline pour le mode local).
+-r requirements-api.txt
+streamlit>=1.50
+requests>=2.32

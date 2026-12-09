@@ -8,3 +8,4 @@ tests
 stackoverflow_posts.csv
 models/*
 !models/girard_etienne_baseline.joblib
+!models/*_metrics.json

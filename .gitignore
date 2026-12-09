@@ -7,3 +7,6 @@ venv/
 models/*
 !models/*_metrics.json
 !models/girard_etienne_baseline.joblib
+
+# Secrets Streamlit
+.streamlit/secrets.toml

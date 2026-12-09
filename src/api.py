@@ -3,34 +3,32 @@
     uvicorn src.api:app --reload          # http://127.0.0.1:8000  (docs : /docs)
 
 Endpoints :
-    GET  /          page web de démo
-    GET  /health    état du service et modèles disponibles
-    POST /predict   {"title": "...", "model": "baseline", "top_k": 3}
+    GET  /               page web de démo
+    GET  /health         état du service et modèles disponibles
+    GET  /models         modèles connus, disponibilité et métriques de test
+    GET  /tags           tags que l'API sait prédire
+    POST /predict        {"title": "...", "model": "baseline", "top_k": 3}
+    POST /predict/batch  {"titles": ["...", "..."], "model": "baseline", "top_k": 3}
 """
-import importlib.util
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
-from src.data import MODELS_DIR
-from src.predict import _baseline, predict_tags
+from src.predict import _baseline, all_tags, predict_tags_batch
+from src.registry import available_models, models_info
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+VERSION = "1.1.0"
+MAX_BATCH = 100
 
-
-def available_models():
-    """Le baseline est toujours livré ; BERT seulement si ses poids et torch sont présents."""
-    models = []
-    if (MODELS_DIR / "girard_etienne_baseline.joblib").exists():
-        models.append("baseline")
-    bert_ok = (MODELS_DIR / "girard_etienne_bert" / "model.safetensors").exists()
-    if bert_ok and all(importlib.util.find_spec(m) for m in ("torch", "transformers")):
-        models.append("bert")
-    return models
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+ModelId = Literal["baseline", "bert"]
+TopK = Annotated[int, Field(ge=1, le=20)]
 
 
 @asynccontextmanager
@@ -45,14 +43,25 @@ app = FastAPI(
     lifespan=lifespan,
     title="StackOverflow tag predictor",
     description="Prédit le tag principal d'une question StackOverflow à partir de son titre.",
-    version="1.0.0",
+    version=VERSION,
 )
+# L'API est publique et en lecture seule : n'importe quel front (Streamlit, page web) peut l'appeler.
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"],
+                   allow_headers=["*"])
 
 
 class PredictRequest(BaseModel):
-    title: str = Field(..., min_length=1, max_length=300, examples=["How to parse JSON in Python?"])
-    model: Literal["baseline", "bert"] = "baseline"
-    top_k: int = Field(3, ge=1, le=20)
+    title: Title = Field(examples=["How to parse JSON in Python?"])
+    model: ModelId = "baseline"
+    top_k: TopK = 3
+
+
+class BatchRequest(BaseModel):
+    titles: list[Title] = Field(min_length=1, max_length=MAX_BATCH,
+                                examples=[["How to parse JSON in Python?",
+                                           "jQuery click event fires twice"]])
+    model: ModelId = "baseline"
+    top_k: TopK = 3
 
 
 class TagScore(BaseModel):
@@ -67,6 +76,35 @@ class PredictResponse(BaseModel):
     predictions: list[TagScore]
 
 
+class BatchResponse(BaseModel):
+    model: str
+    results: list[PredictResponse]
+
+
+class ModelInfo(BaseModel):
+    id: str
+    name: str
+    kind: str
+    available: bool
+    accuracy: float | None
+    f1_macro: float | None
+    f1_weighted: float | None
+
+
+def _check_model(model: str):
+    if model not in available_models():
+        raise HTTPException(503, f"Le modèle '{model}' n'est pas disponible sur ce serveur.")
+
+
+def _predict(titles: list[str], model: str, top_k: int) -> list[PredictResponse]:
+    _check_model(model)
+    return [
+        PredictResponse(title=t, model=model, tag=preds[0][0],
+                        predictions=[TagScore(tag=tag, probability=p) for tag, p in preds])
+        for t, preds in zip(titles, predict_tags_batch(titles, model, top_k))
+    ]
+
+
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(STATIC_DIR / "index.html")
@@ -74,20 +112,24 @@ def index():
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "models": available_models()}
+    return {"status": "ok", "version": VERSION, "models": available_models()}
+
+
+@app.get("/models", response_model=list[ModelInfo])
+def models():
+    return models_info()
+
+
+@app.get("/tags", response_model=list[str])
+def tags():
+    return all_tags()
 
 
 @app.post("/predict", response_model=PredictResponse)
 def predict(req: PredictRequest):
-    title = req.title.strip()
-    if not title:
-        raise HTTPException(422, "Le titre est vide.")
-    if req.model not in available_models():
-        raise HTTPException(503, f"Le modèle '{req.model}' n'est pas disponible sur ce serveur.")
-    preds = predict_tags(title, req.model, req.top_k)
-    return PredictResponse(
-        title=title,
-        model=req.model,
-        tag=preds[0][0],
-        predictions=[TagScore(tag=t, probability=p) for t, p in preds],
-    )
+    return _predict([req.title], req.model, req.top_k)[0]
+
+
+@app.post("/predict/batch", response_model=BatchResponse)
+def predict_batch(req: BatchRequest):
+    return BatchResponse(model=req.model, results=_predict(req.titles, req.model, req.top_k))

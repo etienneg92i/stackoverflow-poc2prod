@@ -27,23 +27,42 @@ def _bert():
     return tok, model
 
 
-def predict_tags(title: str, model: str = "baseline", top_k: int = 3):
-    """Renvoie [(tag, probabilité), ...] du plus probable au moins probable."""
+def _probas(titles: list[str], model: str):
+    """Matrice (n_titres, n_tags) de probabilités et la liste des tags correspondants."""
     if model == "baseline":
         clf = _baseline()
-        probs = clf.predict_proba([title])[0]
-        classes = list(clf.classes_)
-    elif model == "bert":
+        return clf.predict_proba(titles), [str(c) for c in clf.classes_]
+    if model == "bert":
         import torch
         tok, m = _bert()
+        probs = []
         with torch.no_grad():
-            enc = tok([title], return_tensors="pt", truncation=True, max_length=48)
-            probs = torch.softmax(m(**enc).logits, -1)[0].numpy()
-        classes = [m.config.id2label[i] for i in range(len(probs))]
-    else:
-        raise ValueError("model doit être 'baseline' ou 'bert'")
-    idx = np.argsort(probs)[::-1][:top_k]
-    return [(str(classes[i]), float(probs[i])) for i in idx]
+            for i in range(0, len(titles), 32):
+                enc = tok(titles[i:i + 32], return_tensors="pt", padding=True,
+                          truncation=True, max_length=48)
+                probs.append(torch.softmax(m(**enc).logits, -1).numpy())
+        return np.vstack(probs), [m.config.id2label[i] for i in range(m.config.num_labels)]
+    raise ValueError("model doit être 'baseline' ou 'bert'")
+
+
+def predict_tags_batch(titles: list[str], model: str = "baseline", top_k: int = 3):
+    """Une liste [(tag, probabilité), ...] triée par titre."""
+    probs, classes = _probas(list(titles), model)
+    out = []
+    for row in probs:
+        idx = np.argsort(row)[::-1][:top_k]
+        out.append([(classes[i], float(row[i])) for i in idx])
+    return out
+
+
+def predict_tags(title: str, model: str = "baseline", top_k: int = 3):
+    """Renvoie [(tag, probabilité), ...] du plus probable au moins probable."""
+    return predict_tags_batch([title], model, top_k)[0]
+
+
+def all_tags() -> list[str]:
+    """Les tags que le modèle baseline sait prédire."""
+    return sorted(str(c) for c in _baseline().classes_)
 
 
 def main():

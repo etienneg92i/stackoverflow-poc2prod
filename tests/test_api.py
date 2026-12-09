@@ -48,3 +48,49 @@ def test_predict_rejects_empty_title():
 def test_predict_rejects_bad_params():
     assert client.post("/predict", json={"title": "x", "model": "gpt"}).status_code == 422
     assert client.post("/predict", json={"title": "x", "top_k": 0}).status_code == 422
+
+
+def test_models_lists_metrics():
+    r = client.get("/models")
+    assert r.status_code == 200
+    by_id = {m["id"]: m for m in r.json()}
+    assert by_id["baseline"]["available"] is True
+    assert 0 < by_id["baseline"]["accuracy"] <= 1
+    assert "bert" in by_id
+
+
+def test_tags():
+    r = client.get("/tags")
+    assert r.status_code == 200
+    tags = r.json()
+    assert len(tags) == 20
+    assert {"python", "java", "javascript"} <= set(tags)
+
+
+def test_predict_batch():
+    titles = ["How to parse JSON in Python?", "jQuery click event fires twice"]
+    r = client.post("/predict/batch", json={"titles": titles, "top_k": 2})
+    assert r.status_code == 200
+    results = r.json()["results"]
+    assert [x["title"] for x in results] == titles
+    assert [x["tag"] for x in results] == ["python", "jquery"]
+    assert all(len(x["predictions"]) == 2 for x in results)
+
+
+def test_predict_batch_matches_single():
+    title = "Android activity crashes on rotation"
+    single = client.post("/predict", json={"title": title, "top_k": 5}).json()
+    batch = client.post("/predict/batch", json={"titles": [title], "top_k": 5}).json()
+    assert batch["results"][0] == single
+
+
+def test_predict_batch_rejects_bad_input():
+    assert client.post("/predict/batch", json={"titles": []}).status_code == 422
+    assert client.post("/predict/batch", json={"titles": ["ok", "  "]}).status_code == 422
+    assert client.post("/predict/batch", json={"titles": ["x"] * 101}).status_code == 422
+
+
+def test_unavailable_model_returns_503(monkeypatch):
+    monkeypatch.setattr("src.api.available_models", lambda: ["baseline"])
+    r = client.post("/predict", json={"title": "x", "model": "bert"})
+    assert r.status_code == 503

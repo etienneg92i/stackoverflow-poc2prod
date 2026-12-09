@@ -12,7 +12,7 @@ COPY requirements-api.txt .
 RUN pip install --no-cache-dir -r requirements-api.txt
 
 COPY src/ src/
-COPY models/girard_etienne_baseline.joblib models/
+COPY models/girard_etienne_baseline.joblib models/*_metrics.json models/
 
 RUN useradd --create-home appuser
 USER appuser
