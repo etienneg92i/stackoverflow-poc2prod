@@ -10,3 +10,7 @@ models/*
 
 # Secrets Streamlit
 .streamlit/secrets.toml
+!models/baseline_portable.npz
+
+# Space statique généré par deploy/build_static.py
+dist/

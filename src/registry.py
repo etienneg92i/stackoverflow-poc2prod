@@ -3,7 +3,7 @@ import importlib.util
 import json
 from functools import lru_cache
 
-from src.data import MODELS_DIR
+from src.paths import MODELS_DIR
 
 MODELS = {
     "baseline": {
@@ -24,7 +24,11 @@ MODELS = {
 def is_available(model_id: str) -> bool:
     """Le baseline est livré dans le repo ; BERT seulement si ses poids et torch sont présents."""
     info = MODELS.get(model_id)
-    if info is None or not info["file"].exists():
+    if info is None:
+        return False
+    if model_id == "baseline":   # le .joblib, ou sa version numpy dans le navigateur
+        return info["file"].exists() or (MODELS_DIR / "baseline_portable.npz").exists()
+    if not info["file"].exists():
         return False
     if model_id == "bert":
         return all(importlib.util.find_spec(m) for m in ("torch", "transformers"))

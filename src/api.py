@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StringConstraints
 
-from src.predict import _baseline, all_tags, predict_tags_batch
+from src.predict import _baseline, _bert, all_tags, predict_tags_batch
 from src.registry import available_models, models_info
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -33,9 +33,12 @@ TopK = Annotated[int, Field(ge=1, le=20)]
 
 @asynccontextmanager
 async def lifespan(app):
-    # Charge le baseline au démarrage pour que la 1re requête ne soit pas lente.
-    if "baseline" in available_models():
+    # Charge les modèles au démarrage pour que la 1re requête ne soit pas lente.
+    models = available_models()
+    if "baseline" in models:
         _baseline()
+    if "bert" in models:
+        _bert()
     yield
 
 

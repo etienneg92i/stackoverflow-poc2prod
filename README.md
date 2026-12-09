@@ -106,6 +106,40 @@ qui a produit le `.joblib`, sinon le chargement du modèle peut échouer.
 1. les tests `pytest` ;
 2. la construction de l'image Docker, puis un test de fumée (`/health` et une prédiction).
 
+### Mise en ligne (Hugging Face)
+
+**App : https://huggingface.co/spaces/etienneg92i/stackoverflow-tagger**
+
+| Dépôt | Rôle |
+|---|---|
+| [Space `stackoverflow-tagger`](https://huggingface.co/spaces/etienneg92i/stackoverflow-tagger) | l'app Streamlit, exécutée dans le navigateur |
+| [Modèle `stackoverflow-tagger-bert`](https://huggingface.co/etienneg92i/stackoverflow-tagger-bert) | poids du BERT fine-tuné |
+
+Sur le plan gratuit, Hugging Face n'héberge plus que des Spaces *statiques* (les Spaces
+Docker et Gradio demandent un abonnement PRO). L'app est donc servie comme un site statique et
+exécutée par [stlite](https://github.com/whitphx/stlite) : Python (Pyodide/WebAssembly) et
+Streamlit tournent dans le navigateur du visiteur, sans serveur.
+
+- Le modèle baseline y tourne en **numpy pur** ([src/portable.py](src/portable.py)) : vocabulaire,
+  IDF et coefficients exportés du pipeline scikit-learn, prédictions identiques (écart max
+  ~1e-15, vérifié par `python -m src.portable` et [tests/test_portable.py](tests/test_portable.py)).
+  Pas besoin de télécharger scikit-learn/scipy dans le navigateur.
+- BERT (PyTorch) ne peut pas tourner dans le navigateur : il est servi par l'API (en local ou
+  sur Render) et publié sur le Hub.
+- Premier chargement ~15-20 s (Python + Streamlit), puis prédictions instantanées.
+
+```bash
+python -c "from huggingface_hub import login; login()"   # token avec droit d'écriture
+python -m src.portable             # après un ré-entraînement du baseline
+python deploy/deploy_hf.py         # construit dist/space/ et publie modèle + Space
+python deploy/build_static.py      # construire seulement ; tester avec :
+python -m http.server -d dist/space 8600
+```
+
+[deploy/api/](deploy/api/) et [deploy/app/](deploy/app/) contiennent la variante serveur (deux
+Spaces Docker : API FastAPI avec BERT + Streamlit qui l'appelle), publiable avec
+`python deploy/deploy_hf.py --only api app` sur un compte PRO.
+
 ### Mise en ligne (Render)
 
 [render.yaml](render.yaml) décrit le service. Sur [render.com](https://render.com) :

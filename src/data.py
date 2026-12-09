@@ -1,12 +1,8 @@
 """Chargement et préparation des données StackOverflow (titre -> tag principal)."""
-from pathlib import Path
-
 import pandas as pd
 from sklearn.model_selection import train_test_split
 
-ROOT = Path(__file__).resolve().parent.parent
-DATA_PATH = ROOT / "stackoverflow_posts.csv"
-MODELS_DIR = ROOT / "models"
+from src.paths import DATA_PATH, MODELS_DIR, ROOT  # noqa: F401  (réexportés)
 
 TOP_N_TAGS = 20
 TEST_SIZE = 0.2

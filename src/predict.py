@@ -5,17 +5,23 @@
     python -m src.predict            # mode interactif
 """
 import argparse
+import importlib.util
 from functools import lru_cache
 
-import joblib
 import numpy as np
 
-from src.data import MODELS_DIR
+from src.paths import MODELS_DIR
 
 
 @lru_cache
 def _baseline():
-    return joblib.load(MODELS_DIR / "girard_etienne_baseline.joblib")
+    """Le pipeline scikit-learn si possible, sinon sa version numpy (navigateur, sans sklearn)."""
+    path = MODELS_DIR / "girard_etienne_baseline.joblib"
+    if path.exists() and importlib.util.find_spec("sklearn"):
+        import joblib
+        return joblib.load(path)
+    from src.portable import PortableBaseline
+    return PortableBaseline()
 
 
 @lru_cache

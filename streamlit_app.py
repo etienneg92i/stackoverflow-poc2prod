@@ -8,14 +8,15 @@ Si API_URL est défini mais que l'API ne répond pas, l'app bascule sur les mod�
 import html
 import math
 import os
+import sys
 from pathlib import Path
 
 import altair as alt
 import pandas as pd
-import requests
 import streamlit as st
 
 API_URL = os.environ.get("API_URL", "").strip().rstrip("/")
+IN_BROWSER = sys.platform == "emscripten"   # exécuté par stlite (Pyodide) dans le navigateur
 MAX_TITLES = 1000          # par lot dans l'interface
 API_CHUNK = 100            # limite de l'API par requête
 LOW_CONFIDENCE = 0.40
@@ -45,12 +46,14 @@ class ApiBackend:
 
     def __init__(self, url: str):
         self.url = url
+        import requests   # importé seulement si une API est configurée
+        self.requests = requests
         self.session = requests.Session()
 
-    def _call(self, method: str, path: str, **kw):
+    def _call(self, method: str, path: str, timeout: float = 60, **kw):
         try:
-            r = self.session.request(method, self.url + path, timeout=60, **kw)
-        except requests.RequestException as e:
+            r = self.session.request(method, self.url + path, timeout=timeout, **kw)
+        except self.requests.RequestException as e:
             raise BackendError(f"L'API ne répond pas ({e.__class__.__name__}).") from e
         if not r.ok:
             try:
@@ -60,10 +63,13 @@ class ApiBackend:
             if not isinstance(detail, str):
                 detail = f"erreur HTTP {r.status_code}"
             raise BackendError(detail)
-        return r.json()
+        try:
+            return r.json()
+        except ValueError as e:   # ex. page HTML d'un Space en cours de réveil
+            raise BackendError("réponse inattendue (le service démarre peut-être).") from e
 
     def health(self):
-        return self._call("GET", "/health")
+        return self._call("GET", "/health", timeout=15)
 
     def models(self):
         return self._call("GET", "/models")
@@ -102,7 +108,8 @@ class LocalBackend:
         return predict_tags_batch(titles, model, top_k)
 
 
-@st.cache_resource(show_spinner="Connexion au service de prédiction…")
+# ttl : si l'API dormait au premier appel, on retente la connexion quelques minutes plus tard.
+@st.cache_resource(ttl=180, show_spinner="Connexion au service de prédiction…")
 def get_backend(api_url: str):
     """Renvoie (backend, message d'avertissement éventuel)."""
     if api_url:
@@ -162,7 +169,7 @@ def hbar_chart(df, value, value_title, color, fmt, x_max):
         y=alt.Y("tag:N", sort=order, title=None, scale=alt.Scale(paddingInner=0.4),
                 axis=alt.Axis(ticks=False, domain=False, labelFontSize=13, labelPadding=10,
                               labelOverlap=False, labelLimit=0, labelColor="#3f3f46",
-                              labelFont="JetBrains Mono")),
+                              minExtent=96)),   # largeur réservée : la police peut charger après
         x=alt.X(f"{value}:Q", axis=None, scale=alt.Scale(domain=[0, x_max])),
         tooltip=[alt.Tooltip("tag:N", title="Tag"),
                  alt.Tooltip(f"{value}:Q", title=value_title, format=fmt)],
@@ -249,7 +256,8 @@ with st.sidebar:
     elif backend.mode == "api":
         state = ("#16a34a", "#d7f2e0", "API connectée", f"<code>{esc(backend.url)}</code>")
     else:
-        state = ("#257de0", "#d9e8fa", "Mode local", "Modèles chargés dans l'application.")
+        state = ("#257de0", "#d9e8fa", "Dans votre navigateur",
+                 "Le modèle tourne sur votre machine (WebAssembly), sans serveur.") if IN_BROWSER             else ("#257de0", "#d9e8fa", "Mode local", "Modèles chargés dans l'application.")
     raw(f"""<div class="status" style="--c:{state[0]};--halo:{state[1]}">
             <span class="pulse"></span><div><b>{state[2]}</b>{state[3]}</div></div>""")
     st.write("")
@@ -438,6 +446,11 @@ with tab_models:
                     <div class="kpi"><b>{pct(m['f1_weighted'])}</b><small>F1 pondéré</small></div>
                   </div>
                 </div>""")
+    if IN_BROWSER:
+        st.caption(":material/info: Cette version tourne entièrement dans votre navigateur. BERT "
+                   "(PyTorch, ~400 Mo) n'y est pas disponible : il est servi par l'API du projet et "
+                   "publié sur le Hub ([etienneg92i/stackoverflow-tagger-bert]"
+                   "(https://huggingface.co/etienneg92i/stackoverflow-tagger-bert)).")
     st.caption("Accuracy : part des titres bien classés. F1 macro : moyenne du F1 de chaque tag, "
                "chaque tag ayant le même poids, il pénalise un modèle qui néglige les tags rares.")
 
