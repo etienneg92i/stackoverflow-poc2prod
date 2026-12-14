@@ -8,7 +8,6 @@ Si API_URL est défini mais que l'API ne répond pas, l'app bascule sur les mod�
 import html
 import math
 import os
-import sys
 from pathlib import Path
 
 import altair as alt
@@ -16,7 +15,6 @@ import pandas as pd
 import streamlit as st
 
 API_URL = os.environ.get("API_URL", "").strip().rstrip("/")
-IN_BROWSER = sys.platform == "emscripten"   # exécuté par stlite (Pyodide) dans le navigateur
 MAX_TITLES = 1000          # par lot dans l'interface
 API_CHUNK = 100            # limite de l'API par requête
 LOW_CONFIDENCE = 0.40
@@ -256,8 +254,7 @@ with st.sidebar:
     elif backend.mode == "api":
         state = ("#16a34a", "#d7f2e0", "API connectée", f"<code>{esc(backend.url)}</code>")
     else:
-        state = ("#257de0", "#d9e8fa", "Dans votre navigateur",
-                 "Le modèle tourne sur votre machine (WebAssembly), sans serveur.") if IN_BROWSER             else ("#257de0", "#d9e8fa", "Mode local", "Modèles chargés dans l'application.")
+        state = ("#257de0", "#d9e8fa", "Mode local", "Modèles chargés dans l'application.")
     raw(f"""<div class="status" style="--c:{state[0]};--halo:{state[1]}">
             <span class="pulse"></span><div><b>{state[2]}</b>{state[3]}</div></div>""")
     st.write("")
@@ -446,11 +443,6 @@ with tab_models:
                     <div class="kpi"><b>{pct(m['f1_weighted'])}</b><small>F1 pondéré</small></div>
                   </div>
                 </div>""")
-    if IN_BROWSER:
-        st.caption(":material/info: Cette version tourne entièrement dans votre navigateur. BERT "
-                   "(PyTorch, ~400 Mo) n'y est pas disponible : il est servi par l'API du projet et "
-                   "publié sur le Hub ([etienneg92i/stackoverflow-tagger-bert]"
-                   "(https://huggingface.co/etienneg92i/stackoverflow-tagger-bert)).")
     st.caption("Accuracy : part des titres bien classés. F1 macro : moyenne du F1 de chaque tag, "
                "chaque tag ayant le même poids, il pénalise un modèle qui néglige les tags rares.")
 

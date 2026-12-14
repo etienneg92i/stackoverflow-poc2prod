@@ -8,7 +8,7 @@ from src.registry import BERT_ONNX
 
 pytestmark = pytest.mark.skipif(
     not BERT_ONNX.exists() or importlib.util.find_spec("onnxruntime") is None,
-    reason="poids ONNX absents (python -m src.export_onnx ou téléchargement depuis le Hub)",
+    reason="poids ONNX absents (python -m src.export_onnx ou release GitHub v1.0)",
 )
 
 TITLES = ["How to parse JSON in Python?", "jQuery click event fires twice",

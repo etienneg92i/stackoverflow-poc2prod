@@ -7,7 +7,7 @@ venv/
 models/*
 !models/*_metrics.json
 !models/girard_etienne_baseline.joblib
-# BERT ONNX : tokenizer et labels dans git, poids (~195 Mo) sur le Hub (onnx/model.int8.onnx)
+# BERT ONNX : tokenizer et labels dans git, poids (~195 Mo) dans la release GitHub v1.0
 !models/girard_etienne_bert_onnx/
 models/girard_etienne_bert_onnx/*.onnx
 
@@ -15,5 +15,3 @@ models/girard_etienne_bert_onnx/*.onnx
 .streamlit/secrets.toml
 !models/baseline_portable.npz
 
-# Space statique généré par deploy/build_static.py
-dist/

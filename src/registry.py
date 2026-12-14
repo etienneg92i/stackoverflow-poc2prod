@@ -51,7 +51,7 @@ def is_available(model_id: str) -> bool:
     info = MODELS.get(model_id)
     if info is None:
         return False
-    if model_id == "baseline":   # le .joblib, ou sa version numpy dans le navigateur
+    if model_id == "baseline":   # le .joblib, ou sa version numpy (image API)
         return info["file"].exists() or (MODELS_DIR / "baseline_portable.npz").exists()
     if model_id == "bert":
         return bert_backend() is not None

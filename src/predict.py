@@ -16,7 +16,7 @@ from src.registry import bert_backend
 
 @lru_cache
 def _baseline():
-    """Le pipeline scikit-learn si possible, sinon sa version numpy (navigateur, sans sklearn)."""
+    """Le pipeline scikit-learn si possible, sinon sa version numpy (image API, sans sklearn)."""
     path = MODELS_DIR / "girard_etienne_baseline.joblib"
     if path.exists() and importlib.util.find_spec("sklearn"):
         import joblib

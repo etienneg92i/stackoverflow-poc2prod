@@ -1,4 +1,4 @@
-"""Chemins du projet. Module sans dépendance : importable aussi dans le navigateur (Pyodide)."""
+"""Chemins du projet. Module sans dépendance."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent

@@ -1,6 +1,5 @@
 # Service Render « app » : interface Streamlit qui appelle l'API Render.
 # Le modèle baseline est embarqué : si l'API dort ou ne répond pas, l'app bascule dessus.
-# Contexte de build : racine du repo (le .dockerignore racine s'applique).
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

@@ -1,5 +1,5 @@
 """Modèle baseline « portable » : la même prédiction que le pipeline scikit-learn,
-en numpy pur, pour tourner dans le navigateur (Pyodide) sans scikit-learn.
+en numpy pur, pour servir l'API sans scikit-learn ni scipy (image Render plus légère).
 
     python -m src.portable        # exporte models/baseline_portable.npz et vérifie l'équivalence
 

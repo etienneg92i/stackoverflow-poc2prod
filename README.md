@@ -19,7 +19,7 @@ et les 20 tags les plus fréquents (~3 300 posts, 71 % du dataset), split train/
 |---|---|---|
 | Machine learning (TF-IDF + régression logistique) | `models/girard_etienne_baseline.joblib` | dans le repo |
 | Deep learning (BERT v2 fine-tuné) | `girard_etienne_bert.zip` (~400 Mo) | [Release v1.0](https://github.com/etienneg92i/stackoverflow-poc2prod/releases/tag/v1.0) — trop lourd pour git |
-| BERT v2 en ONNX int8 (servi en ligne) | `onnx/model.int8.onnx` (~195 Mo) | [Hub](https://huggingface.co/etienneg92i/stackoverflow-tagger-bert/tree/main/onnx) ; tokenizer et labels dans `models/girard_etienne_bert_onnx/` |
+| BERT v2 en ONNX int8 (servi en ligne) | `girard_etienne_bert.int8.onnx` (~195 Mo) | [Release v1.0](https://github.com/etienneg92i/stackoverflow-poc2prod/releases/tag/v1.0) ; tokenizer et labels dans `models/girard_etienne_bert_onnx/` |
 
 Pour utiliser BERT sans le ré-entraîner : télécharger `girard_etienne_bert.zip` depuis la release
 et le dézipper dans `models/` (on doit obtenir `models/girard_etienne_bert/model.safetensors`).
@@ -97,49 +97,15 @@ docker build -t so-tagger .
 docker run -p 8000:8000 so-tagger
 ```
 
-L'image ne contient que le modèle baseline et ses dépendances (`requirements-api.txt`, sans torch) :
-elle reste légère et démarre en quelques secondes. `scikit-learn` y est épinglé sur la version
-qui a produit le `.joblib`, sinon le chargement du modèle peut échouer.
+L'image sert les deux modèles sans torch ni scikit-learn (voir « Mise en ligne » ci-dessous) ;
+les poids BERT ONNX sont téléchargés depuis la release GitHub pendant le build.
+[Dockerfile.app](Dockerfile.app) construit l'interface Streamlit.
 
 ### Intégration continue
 
 [.github/workflows/ci.yml](.github/workflows/ci.yml) lance à chaque push / PR :
 1. les tests `pytest` ;
-2. la construction de l'image Docker, puis un test de fumée (`/health` et une prédiction).
-
-### Mise en ligne (Hugging Face)
-
-**App : https://huggingface.co/spaces/etienneg92i/stackoverflow-tagger**
-
-| Dépôt | Rôle |
-|---|---|
-| [Space `stackoverflow-tagger`](https://huggingface.co/spaces/etienneg92i/stackoverflow-tagger) | l'app Streamlit, exécutée dans le navigateur |
-| [Modèle `stackoverflow-tagger-bert`](https://huggingface.co/etienneg92i/stackoverflow-tagger-bert) | poids du BERT fine-tuné |
-
-Sur le plan gratuit, Hugging Face n'héberge plus que des Spaces *statiques* (les Spaces
-Docker et Gradio demandent un abonnement PRO). L'app est donc servie comme un site statique et
-exécutée par [stlite](https://github.com/whitphx/stlite) : Python (Pyodide/WebAssembly) et
-Streamlit tournent dans le navigateur du visiteur, sans serveur.
-
-- Le modèle baseline y tourne en **numpy pur** ([src/portable.py](src/portable.py)) : vocabulaire,
-  IDF et coefficients exportés du pipeline scikit-learn, prédictions identiques (écart max
-  ~1e-15, vérifié par `python -m src.portable` et [tests/test_portable.py](tests/test_portable.py)).
-  Pas besoin de télécharger scikit-learn/scipy dans le navigateur.
-- BERT ne tourne pas dans le navigateur : il est servi par l'API (en local, ou en ONNX sur
-  Render) et publié sur le Hub.
-- Premier chargement ~15-20 s (Python + Streamlit), puis prédictions instantanées.
-
-```bash
-python -c "from huggingface_hub import login; login()"   # token avec droit d'écriture
-python -m src.portable             # après un ré-entraînement du baseline
-python deploy/deploy_hf.py         # construit dist/space/ et publie modèle + Space
-python deploy/build_static.py      # construire seulement ; tester avec :
-python -m http.server -d dist/space 8600
-```
-
-[deploy/api/](deploy/api/) et [deploy/app/](deploy/app/) contiennent la variante serveur (deux
-Spaces Docker : API FastAPI avec BERT + Streamlit qui l'appelle), publiable avec
-`python deploy/deploy_hf.py --only api app` sur un compte PRO.
+2. la construction de l'image Docker, puis un test de fumée (`/health`, une prédiction par modèle).
 
 ### Mise en ligne (Render)
 
@@ -151,7 +117,7 @@ Spaces Docker : API FastAPI avec BERT + Streamlit qui l'appelle), publiable avec
 - `stackoverflow-tagger` : l'API FastAPI avec les deux modèles ([Dockerfile](Dockerfile)),
   health check `/health` ;
 - `stackoverflow-tagger-app` : l'interface Streamlit
-  ([deploy/render/Dockerfile.app](deploy/render/Dockerfile.app)), qui appelle l'API via `API_URL`.
+  ([Dockerfile.app](Dockerfile.app)), qui appelle l'API via `API_URL`.
 
 Sur [render.com](https://render.com) : *New → Blueprint*, choisir ce repo. Render construit
 les images et redéploie à chaque push sur `main`. Si l'URL attribuée à l'API n'est pas
@@ -173,7 +139,8 @@ Pour tenir dans 512 Mo, l'image de l'API n'installe ni torch ni scikit-learn
 ```bash
 pip install onnx                    # en plus de requirements.txt, pour l'export
 python -m src.export_onnx           # -> models/girard_etienne_bert_onnx/ + bert_onnx_metrics.json
-python deploy/deploy_hf.py --only model   # publie onnx/model.int8.onnx sur le Hub (lu au build)
+cp models/girard_etienne_bert_onnx/model.int8.onnx girard_etienne_bert.int8.onnx
+gh release upload v1.0 girard_etienne_bert.int8.onnx --clobber   # fichier lu par le Dockerfile
 ```
 
 En local, si les poids d'origine et torch sont présents, l'API sert BERT avec torch ; sinon

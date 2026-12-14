@@ -1,6 +1,7 @@
 # Image de service (Render, CI) : API FastAPI + les deux modèles, sans scikit-learn ni torch.
 # - baseline : version numpy pur du pipeline TF-IDF (models/baseline_portable.npz) ;
-# - BERT : export ONNX int8 (src/export_onnx.py), poids (~195 Mo) récupérés sur le Hub au build.
+# - BERT : export ONNX int8 (src/export_onnx.py), poids (~195 Mo) téléchargés
+#   au build depuis la release GitHub v1.0 (trop lourds pour git).
 # ~400 Mo de RAM en pointe : tient dans les 512 Mo du plan gratuit Render.
 FROM python:3.13-slim
 
@@ -13,7 +14,7 @@ WORKDIR /app
 COPY requirements-serve.txt .
 RUN pip install --no-cache-dir -r requirements-serve.txt
 
-ARG BERT_ONNX_URL=https://huggingface.co/etienneg92i/stackoverflow-tagger-bert/resolve/main/onnx/model.int8.onnx
+ARG BERT_ONNX_URL=https://github.com/etienneg92i/stackoverflow-poc2prod/releases/download/v1.0/girard_etienne_bert.int8.onnx
 RUN mkdir -p models/girard_etienne_bert_onnx \
  && python -c "import urllib.request; urllib.request.urlretrieve('${BERT_ONNX_URL}', 'models/girard_etienne_bert_onnx/model.int8.onnx')"
 

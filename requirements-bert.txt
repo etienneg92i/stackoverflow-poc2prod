@@ -1,4 +1,3 @@
 # En plus de requirements-api.txt pour servir BERT. torch s'installe à part
 # (roue CPU : pip install torch --index-url https://download.pytorch.org/whl/cpu).
 transformers>=5.0,<6
-huggingface_hub>=1.0
