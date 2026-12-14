@@ -1,8 +1,31 @@
 {
-  "accuracy": 0.5963302752293578,
-  "f1_macro": 0.5420369418108419,
-  "f1_weighted": 0.5958872645449744,
+  "accuracy": 0.5776105362182502,
+  "f1_macro": 0.5296839368017969,
+  "f1_weighted": 0.5847974736620213,
+  "n": 1063,
+  "by_source": {
+    "stackoverflow_posts": {
+      "accuracy": 0.591743119266055,
+      "f1_macro": 0.5468926943911548,
+      "f1_weighted": 0.5995061660023819,
+      "n": 654
+    },
+    "stackoverflow_questions_2026": {
+      "accuracy": 0.5550122249388753,
+      "f1_macro": 0.3105882899749841,
+      "f1_weighted": 0.5710351477785002,
+      "n": 409
+    }
+  },
   "best_params": {
-    "clf__C": 5
+    "clf__C": 1
+  },
+  "data": {
+    "n_train": 4251,
+    "n_test": 1063,
+    "sources": {
+      "stackoverflow_posts": 3270,
+      "stackoverflow_questions_2026": 2044
+    }
   }
 }
