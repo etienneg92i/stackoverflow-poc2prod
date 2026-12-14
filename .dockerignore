@@ -9,3 +9,6 @@ stackoverflow_posts.csv
 models/*
 !models/girard_etienne_baseline.joblib
 !models/*_metrics.json
+!models/baseline_portable.npz
+!models/girard_etienne_bert_onnx/
+models/girard_etienne_bert_onnx/*.onnx

@@ -11,6 +11,7 @@ from functools import lru_cache
 import numpy as np
 
 from src.paths import MODELS_DIR
+from src.registry import bert_backend
 
 
 @lru_cache
@@ -33,12 +34,33 @@ def _bert():
     return tok, model
 
 
-def _probas(titles: list[str], model: str):
-    """Matrice (n_titres, n_tags) de probabilités et la liste des tags correspondants."""
-    if model == "baseline":
-        clf = _baseline()
-        return clf.predict_proba(titles), [str(c) for c in clf.classes_]
-    if model == "bert":
+@lru_cache
+def _bert_onnx():
+    """BERT exporté en ONNX int8 (src/export_onnx.py) : onnxruntime + tokenizers, sans torch."""
+    import json
+
+    import onnxruntime as ort
+    from tokenizers import Tokenizer
+    path = MODELS_DIR / "girard_etienne_bert_onnx"
+    tok = Tokenizer.from_file(str(path / "tokenizer.json"))
+    tok.enable_truncation(max_length=48)
+    tok.enable_padding(pad_id=0, pad_token="[PAD]")
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = 1      # petites instances (1 vCPU partagé)
+    opts.enable_cpu_mem_arena = False  # libère la mémoire après chaque requête (512 Mo sur Render)
+    sess = ort.InferenceSession(str(path / "model.int8.onnx"), opts,
+                                providers=["CPUExecutionProvider"])
+    labels = json.loads((path / "labels.json").read_text())
+    return tok, sess, labels
+
+
+def _softmax(x):
+    e = np.exp(x - x.max(axis=-1, keepdims=True))
+    return e / e.sum(axis=-1, keepdims=True)
+
+
+def _bert_probas(titles: list[str]):
+    if bert_backend() == "torch":
         import torch
         tok, m = _bert()
         probs = []
@@ -48,7 +70,36 @@ def _probas(titles: list[str], model: str):
                           truncation=True, max_length=48)
                 probs.append(torch.softmax(m(**enc).logits, -1).numpy())
         return np.vstack(probs), [m.config.id2label[i] for i in range(m.config.num_labels)]
+    return _bert_onnx_probas(titles)
+
+
+def _bert_onnx_probas(titles: list[str]):
+    tok, sess, labels = _bert_onnx()
+    probs = []
+    for i in range(0, len(titles), 32):
+        enc = tok.encode_batch(titles[i:i + 32])
+        feed = {"input_ids": np.array([e.ids for e in enc], dtype=np.int64),
+                "attention_mask": np.array([e.attention_mask for e in enc], dtype=np.int64)}
+        probs.append(_softmax(sess.run(["logits"], feed)[0]))
+    return np.vstack(probs), labels
+
+
+def _probas(titles: list[str], model: str):
+    """Matrice (n_titres, n_tags) de probabilités et la liste des tags correspondants."""
+    if model == "baseline":
+        clf = _baseline()
+        return clf.predict_proba(titles), [str(c) for c in clf.classes_]
+    if model == "bert":
+        return _bert_probas(titles)
     raise ValueError("model doit être 'baseline' ou 'bert'")
+
+
+def warm_up(model: str):
+    """Charge un modèle en mémoire (au démarrage de l'API)."""
+    if model == "baseline":
+        _baseline()
+    elif model == "bert":
+        _bert() if bert_backend() == "torch" else _bert_onnx()
 
 
 def predict_tags_batch(titles: list[str], model: str = "baseline", top_k: int = 3):

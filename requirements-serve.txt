@@ -1,0 +1,7 @@
+# Image API légère (Dockerfile racine, Render : 512 Mo de RAM) : les deux modèles sans
+# scikit-learn ni torch. Baseline en numpy pur (src/portable.py), BERT en ONNX int8.
+fastapi>=0.115
+uvicorn[standard]>=0.30
+numpy>=2.0
+onnxruntime>=1.20
+tokenizers>=0.20

@@ -19,6 +19,7 @@ et les 20 tags les plus fréquents (~3 300 posts, 71 % du dataset), split train/
 |---|---|---|
 | Machine learning (TF-IDF + régression logistique) | `models/girard_etienne_baseline.joblib` | dans le repo |
 | Deep learning (BERT v2 fine-tuné) | `girard_etienne_bert.zip` (~400 Mo) | [Release v1.0](https://github.com/etienneg92i/stackoverflow-poc2prod/releases/tag/v1.0) — trop lourd pour git |
+| BERT v2 en ONNX int8 (servi en ligne) | `onnx/model.int8.onnx` (~195 Mo) | [Hub](https://huggingface.co/etienneg92i/stackoverflow-tagger-bert/tree/main/onnx) ; tokenizer et labels dans `models/girard_etienne_bert_onnx/` |
 
 Pour utiliser BERT sans le ré-entraîner : télécharger `girard_etienne_bert.zip` depuis la release
 et le dézipper dans `models/` (on doit obtenir `models/girard_etienne_bert/model.safetensors`).
@@ -124,8 +125,8 @@ Streamlit tournent dans le navigateur du visiteur, sans serveur.
   IDF et coefficients exportés du pipeline scikit-learn, prédictions identiques (écart max
   ~1e-15, vérifié par `python -m src.portable` et [tests/test_portable.py](tests/test_portable.py)).
   Pas besoin de télécharger scikit-learn/scipy dans le navigateur.
-- BERT (PyTorch) ne peut pas tourner dans le navigateur : il est servi par l'API (en local ou
-  sur Render) et publié sur le Hub.
+- BERT ne tourne pas dans le navigateur : il est servi par l'API (en local, ou en ONNX sur
+  Render) et publié sur le Hub.
 - Premier chargement ~15-20 s (Python + Streamlit), puis prédictions instantanées.
 
 ```bash
@@ -142,9 +143,13 @@ Spaces Docker : API FastAPI avec BERT + Streamlit qui l'appelle), publiable avec
 
 ### Mise en ligne (Render)
 
-[render.yaml](render.yaml) décrit deux services (plan gratuit, modèle baseline seulement) :
+**App : https://stackoverflow-tagger-app.onrender.com**
+— API : https://stackoverflow-tagger.onrender.com (doc : [/docs](https://stackoverflow-tagger.onrender.com/docs))
 
-- `stackoverflow-tagger` : l'API FastAPI ([Dockerfile](Dockerfile)), health check `/health` ;
+[render.yaml](render.yaml) décrit deux services (plan gratuit, 512 Mo de RAM chacun) :
+
+- `stackoverflow-tagger` : l'API FastAPI avec les deux modèles ([Dockerfile](Dockerfile)),
+  health check `/health` ;
 - `stackoverflow-tagger-app` : l'interface Streamlit
   ([deploy/render/Dockerfile.app](deploy/render/Dockerfile.app)), qui appelle l'API via `API_URL`.
 
@@ -153,3 +158,23 @@ les images et redéploie à chaque push sur `main`. Si l'URL attribuée à l'API
 `https://stackoverflow-tagger.onrender.com`, corriger `API_URL` du service app.
 Le plan gratuit met les services en veille après 15 min d'inactivité : la première requête
 suivante prend ~30-60 s (l'app utilise alors son modèle embarqué si l'API dort encore).
+
+Pour tenir dans 512 Mo, l'image de l'API n'installe ni torch ni scikit-learn
+([requirements-serve.txt](requirements-serve.txt)) : ~380 Mo au repos, ~430 Mo en pointe.
+
+- **Baseline** : version numpy pur du pipeline ([src/portable.py](src/portable.py)), prédictions
+  identiques au `.joblib`.
+- **BERT** : exporté en ONNX et quantifié en int8 par
+  [src/export_onnx.py](src/export_onnx.py), puis servi par `onnxruntime` + `tokenizers`.
+  Les projections de sortie des FFN restent en fp32 : 195 Mo au lieu de 438, même tag que le
+  modèle d'origine sur 95 % du jeu de test, accuracy 0.56 (contre 0.57), F1 macro 0.52 (contre 0.53).
+  Tout quantifier donnerait 110 Mo mais seulement 83 % d'accord.
+
+```bash
+pip install onnx                    # en plus de requirements.txt, pour l'export
+python -m src.export_onnx           # -> models/girard_etienne_bert_onnx/ + bert_onnx_metrics.json
+python deploy/deploy_hf.py --only model   # publie onnx/model.int8.onnx sur le Hub (lu au build)
+```
+
+En local, si les poids d'origine et torch sont présents, l'API sert BERT avec torch ; sinon
+elle utilise la version ONNX.

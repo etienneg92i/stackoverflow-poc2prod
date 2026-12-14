@@ -5,7 +5,7 @@
     python deploy/deploy_hf.py --only space        # seulement l'app
 
 Dépôts (USER = compte connecté) :
-    USER/stackoverflow-tagger-bert   modèle    poids BERT
+    USER/stackoverflow-tagger-bert   modèle    poids BERT (+ onnx/ : version int8)
     USER/stackoverflow-tagger        Space     app Streamlit dans le navigateur (static, gratuit)
 
 Variante serveur (Spaces Docker : abonnement PRO requis sur le CPU gratuit) :
@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DEPLOY = ROOT / "deploy"
 MODELS = ROOT / "models"
 BERT_DIR = MODELS / "girard_etienne_bert"
+ONNX_DIR = MODELS / "girard_etienne_bert_onnx"
 
 MODEL_REPO = "stackoverflow-tagger-bert"
 API_SPACE = "stackoverflow-tagger-api"
@@ -50,6 +51,8 @@ def targets(user: str):
         "model": dict(repo_id=f"{user}/{MODEL_REPO}", repo_type="model", files={
             "README.md": DEPLOY / "model" / "README.md",
             **{p.name: p for p in BERT_DIR.iterdir() if p.suffix in (".json", ".safetensors")},
+            # Version ONNX int8 (python -m src.export_onnx), servie sans torch sur Render.
+            **{f"onnx/{p.name}": p for p in ONNX_DIR.glob("*") if p.is_file()},
         }),
         "api": dict(repo_id=f"{user}/{API_SPACE}", repo_type="space", files={
             **SHARED,

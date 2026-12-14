@@ -1,7 +1,7 @@
-# Blueprint Render (plan gratuit) : deux services Docker construits depuis ce repo.
-# BERT n'est pas déployé ici (torch + 400 Mo de poids > 512 Mo de RAM du plan gratuit).
+# Blueprint Render (plan gratuit, 512 Mo de RAM) : deux services Docker construits depuis ce repo.
 services:
-  # API FastAPI + modèle baseline (Dockerfile racine).
+  # API FastAPI + les deux modèles sans torch ni scikit-learn (Dockerfile racine) :
+  # baseline en numpy pur, BERT en ONNX int8 téléchargé depuis le Hub au build.
   - type: web
     name: stackoverflow-tagger
     runtime: docker
