@@ -1,8 +1,26 @@
-# Blueprint Render : déploie l'image Docker du repo (plan gratuit).
+# Blueprint Render (plan gratuit) : deux services Docker construits depuis ce repo.
+# BERT n'est pas déployé ici (torch + 400 Mo de poids > 512 Mo de RAM du plan gratuit).
 services:
+  # API FastAPI + modèle baseline (Dockerfile racine).
   - type: web
     name: stackoverflow-tagger
     runtime: docker
     plan: free
+    dockerfilePath: ./Dockerfile
     healthCheckPath: /health
     autoDeploy: true
+
+  # Interface Streamlit qui appelle l'API ci-dessus.
+  - type: web
+    name: stackoverflow-tagger-app
+    runtime: docker
+    plan: free
+    dockerfilePath: ./deploy/render/Dockerfile.app
+    dockerContext: .
+    healthCheckPath: /_stcore/health
+    autoDeploy: true
+    envVars:
+      # URL publique de l'API. Si Render lui a attribué un autre sous-domaine
+      # (nom déjà pris), corriger cette valeur dans le dashboard ou ici.
+      - key: API_URL
+        value: https://stackoverflow-tagger.onrender.com

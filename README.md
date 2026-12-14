@@ -142,7 +142,14 @@ Spaces Docker : API FastAPI avec BERT + Streamlit qui l'appelle), publiable avec
 
 ### Mise en ligne (Render)
 
-[render.yaml](render.yaml) décrit le service. Sur [render.com](https://render.com) :
-*New → Blueprint*, choisir ce repo. Render construit le Dockerfile, vérifie `/health`
-et redéploie à chaque push sur `main`. Le plan gratuit met le service en veille après
-15 min d'inactivité : la première requête suivante prend ~30 s.
+[render.yaml](render.yaml) décrit deux services (plan gratuit, modèle baseline seulement) :
+
+- `stackoverflow-tagger` : l'API FastAPI ([Dockerfile](Dockerfile)), health check `/health` ;
+- `stackoverflow-tagger-app` : l'interface Streamlit
+  ([deploy/render/Dockerfile.app](deploy/render/Dockerfile.app)), qui appelle l'API via `API_URL`.
+
+Sur [render.com](https://render.com) : *New → Blueprint*, choisir ce repo. Render construit
+les images et redéploie à chaque push sur `main`. Si l'URL attribuée à l'API n'est pas
+`https://stackoverflow-tagger.onrender.com`, corriger `API_URL` du service app.
+Le plan gratuit met les services en veille après 15 min d'inactivité : la première requête
+suivante prend ~30-60 s (l'app utilise alors son modèle embarqué si l'API dort encore).
