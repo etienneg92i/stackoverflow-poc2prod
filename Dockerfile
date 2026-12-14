@@ -11,8 +11,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements-serve.txt .
-RUN pip install --no-cache-dir -r requirements-serve.txt
+COPY requirements-serve.lock .
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements-serve.lock
 
 ARG BERT_ONNX_URL=https://github.com/etienneg92i/stackoverflow-poc2prod/releases/download/v1.0/girard_etienne_bert.int8.onnx
 RUN mkdir -p models/girard_etienne_bert_onnx \

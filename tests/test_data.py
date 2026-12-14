@@ -38,13 +38,15 @@ def questions_csv(path, n=30, offset=1000):
 def test_detects_both_formats(tmp_path):
     assert detect_format(posts_csv(tmp_path / "a.csv")) == ("posts", ",")
     assert detect_format(questions_csv(tmp_path / "b.csv")) == ("questions", ";")
+    unknown = write(tmp_path / "c.csv", "foo,bar\n1,2\n")
     with pytest.raises(DataFormatError):
-        detect_format(write(tmp_path / "c.csv", "foo,bar\n1,2\n"))
+        detect_format(unknown)
 
 
 def test_read_source_keeps_main_tag_only(tmp_path):
     df = read_source(posts_csv(tmp_path / "a.csv", n=6))
-    assert len(df) == 6 and "other" not in set(df["tag"])
+    assert len(df) == 6
+    assert "other" not in set(df["tag"])
     q = read_source(write(tmp_path / "q.csv", "question;tag1;tag2\n  Hello  ;Python;x\n;java;\n"))
     assert q.to_dict("records") == [{"title": "Hello", "tag": "python"}]
 
@@ -78,7 +80,8 @@ def test_validation_passes_on_good_data(tmp_path, tags_path):
     posts_csv(raw / "a.csv", n=60)
     questions_csv(raw / "b.csv", n=60)
     errors, _, text = check(raw, tags_path)
-    assert errors == [] and "Données valides" in text
+    assert not errors
+    assert "Données valides" in text
 
 
 def test_validation_rejects_unknown_format_and_unrelated_file(tmp_path, tags_path):
@@ -106,5 +109,6 @@ def test_promotion_gate():
     assert not report(worse, prod, 0.01)[1]
     forgets_old = _m(0.65, 0.55, {"old": (0.55, 200), "new": (0.80, 100)})
     text, ok = report(forgets_old, prod, 0.01)
-    assert not ok and "`old`" in text
+    assert not ok
+    assert "`old`" in text
     assert report(better, None, 0.01)[1]

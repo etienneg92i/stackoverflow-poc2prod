@@ -1,6 +1,6 @@
 """Compare un modèle baseline candidat au modèle en production, sur le même jeu de test.
 
-    python -m src.evaluate --candidate candidate/ --production models/ --report report.md
+    python -m src.evaluate --candidate candidate/ --production models/ > report.md
 
 Les deux modèles sont évalués sur le jeu de test actuel (toutes sources, voir src/data.py) :
 c'est la seule comparaison honnête quand les données changent. Le script échoue (code 1) si
@@ -86,7 +86,6 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--candidate", type=Path, required=True)
     p.add_argument("--production", type=Path, required=True)
-    p.add_argument("--report", type=Path, help="écrit le rapport markdown dans ce fichier")
     p.add_argument("--tolerance", type=float, default=0.01)
     p.add_argument("--source-tolerance", type=float, default=0.03)
     args = p.parse_args()
@@ -96,9 +95,7 @@ def main():
     prod_predict = _load(args.production)
     prod = evaluate(prod_predict, test) if prod_predict else None
     text, ok = report(cand, prod, args.tolerance, args.source_tolerance)
-    print(text)
-    if args.report:
-        args.report.write_text(text, encoding="utf-8")
+    print(text)  # rapport markdown sur stdout (la CI le copie avec tee)
     sys.exit(0 if ok else 1)
 
 

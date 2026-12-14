@@ -35,17 +35,19 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: requirements-*.txt
-      - run: pip install -r requirements-dev.txt
+          cache-dependency-path: requirements-*.lock
+      - run: pip install --require-hashes --only-binary :all: -r requirements-dev.lock
 
       - name: Valider les données
-        run: python -m src.validate_data --report "$GITHUB_STEP_SUMMARY"
+        shell: bash   # pipefail : l'échec de la validation fait échouer l'étape malgré tee
+        run: python -m src.validate_data | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Entraîner un candidat
         run: python -m src.train_baseline --out candidate
 
       - name: Comparer au modèle en production
-        run: python -m src.evaluate --candidate candidate --production models --report report.md
+        shell: bash
+        run: python -m src.evaluate --candidate candidate --production models | tee report.md
 
       - name: Ajouter le rapport au résumé
         if: always() && hashFiles('report.md') != ''

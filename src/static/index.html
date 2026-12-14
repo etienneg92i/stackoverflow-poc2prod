@@ -7,6 +7,7 @@
 <style>
   :root { --fg: #1d1d1f; --muted: #6e6e73; --accent: #e8590c; --bg: #fafafa; --card: #fff; --line: #e5e5e5; }
   * { box-sizing: border-box; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
   main { max-width: 640px; margin: 8vh auto; padding: 0 20px; }
   h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
@@ -35,6 +36,7 @@
   <p class="sub">Tapez le titre d'une question, le modèle prédit son tag principal parmi les 20 plus fréquents.</p>
 
   <form id="f">
+    <label for="title" class="sr-only">Titre de la question</label>
     <input type="text" id="title" placeholder="How to parse JSON in Python?" maxlength="300" required autofocus>
     <div class="row">
       <label for="model">Modèle</label>
