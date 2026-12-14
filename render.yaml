@@ -8,7 +8,7 @@ services:
     plan: free
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
-    autoDeploy: true
+    autoDeployTrigger: checksPass   # redéploie seulement si la CI GitHub passe
 
   # Interface Streamlit qui appelle l'API ci-dessus.
   - type: web
@@ -17,7 +17,7 @@ services:
     plan: free
     dockerfilePath: ./Dockerfile.app
     healthCheckPath: /_stcore/health
-    autoDeploy: true
+    autoDeployTrigger: checksPass   # redéploie seulement si la CI GitHub passe
     envVars:
       # URL publique de l'API. Si Render lui a attribué un autre sous-domaine
       # (nom déjà pris), corriger cette valeur dans le dashboard ou ici.

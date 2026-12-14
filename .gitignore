@@ -15,3 +15,6 @@ models/girard_etienne_bert_onnx/*.onnx
 .streamlit/secrets.toml
 !models/baseline_portable.npz
 
+
+# Candidat produit par python -m src.train_baseline --out candidate
+candidate/

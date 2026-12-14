@@ -8,8 +8,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements-api.txt requirements-app.txt ./
-RUN pip install --no-cache-dir -r requirements-app.txt
+COPY requirements-app.lock .
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements-app.lock
 
 COPY src/ src/
 COPY models/ models/

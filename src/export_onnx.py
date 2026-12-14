@@ -61,8 +61,8 @@ def main():
     print(f"{path} : {path.stat().st_size / 1e6:.0f} Mo")
     _bert_onnx.cache_clear()
 
-    _, X_test, _, y_test = split(load_dataset())
-    titles, y_test = list(X_test), np.asarray(y_test)
+    _, test = split(load_dataset())
+    titles, y_test = test["title"].tolist(), test["tag"].to_numpy()
     tok, model = _bert()
     ref = []
     with torch.no_grad():

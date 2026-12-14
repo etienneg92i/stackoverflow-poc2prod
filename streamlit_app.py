@@ -424,9 +424,10 @@ with tab_batch:
 
 # --- Modèles
 with tab_models:
-    raw("""<p style="color:#52525b;max-width:760px">Entraînés sur <code>stackoverflow_posts.csv</code> :
-           on garde le tag principal de chaque question et les <b>20 tags les plus fréquents</b>
-           (~3 300 questions), split train/test 80/20 stratifié. Scores mesurés sur le jeu de test.</p>""")
+    raw("""<p style="color:#52525b;max-width:760px">Entraînés sur les questions StackOverflow
+           de <code>data/raw/</code> : on garde le tag principal de chaque question parmi
+           <b>20 tags suivis</b>, split train/test 80/20 stratifié par fichier source.
+           Scores mesurés sur le jeu de test.</p>""")
     cols = st.columns(len(models))
     for col, m in zip(cols, models.values()):
         with col, st.container(key=f"card-model-{m['id']}"):

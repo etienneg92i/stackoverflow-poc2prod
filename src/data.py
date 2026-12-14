@@ -1,34 +1,119 @@
-"""Chargement et préparation des données StackOverflow (titre -> tag principal)."""
+"""Chargement des données StackOverflow (titre -> tag principal).
+
+Toutes les sources sont des CSV posés dans `data/raw/`. Deux formats sont reconnus
+(séparateur détecté automatiquement) :
+
+- « posts »     : post_id, tag_name, tag_id, tag_position, title  (une ligne par tag ;
+                  le tag principal est celui de tag_position == 0) ;
+- « questions » : question, tag1, tag2, ...                        (tag principal = tag1).
+
+Ajouter des données = déposer un nouveau CSV dans `data/raw/`.
+
+- **Tags** : les tags prédits sont figés dans `data/tags.json` (c'est le contrat de l'API
+  et de la tête de BERT) ; les lignes dont le tag principal n'y figure pas sont ignorées.
+- **Split** : il est fait source par source (80/20 stratifié, graine fixe), donc ajouter
+  un fichier ne modifie jamais le jeu de test des fichiers déjà présents. Les métriques
+  restent comparables d'un entraînement à l'autre.
+"""
+import json
+from pathlib import Path
+
 import pandas as pd
-from sklearn.model_selection import train_test_split
 
-from src.paths import DATA_PATH, MODELS_DIR, ROOT  # noqa: F401  (réexportés)
+from src.paths import MODELS_DIR, ROOT  # noqa: F401  (réexporté)
 
-TOP_N_TAGS = 20
+DATA_DIR = ROOT / "data"
+SOURCES_DIR = DATA_DIR / "raw"
+TAGS_PATH = DATA_DIR / "tags.json"
 TEST_SIZE = 0.2
 SEED = 42
 
+FORMATS = {
+    "posts": {"post_id", "tag_name", "tag_position", "title"},
+    "questions": {"question", "tag1"},
+}
 
-def load_dataset(path=DATA_PATH, top_n=TOP_N_TAGS):
-    """Un post = une ligne : son titre et son tag principal (tag_position == 0).
 
-    On ne garde que les `top_n` tags les plus fréquents : les autres ont trop
-    peu d'exemples (souvent < 10) pour être appris correctement.
+class DataFormatError(ValueError):
+    pass
+
+
+def load_tags(path=TAGS_PATH) -> list[str]:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def detect_format(path) -> tuple[str, str]:
+    """(nom du format, séparateur) d'après la ligne d'en-tête."""
+    with open(path, encoding="utf-8-sig") as f:
+        header = f.readline().strip()
+    for sep in (",", ";", "\t"):
+        cols = {c.strip().strip('"').lower() for c in header.split(sep)}
+        for name, required in FORMATS.items():
+            if required <= cols:
+                return name, sep
+    raise DataFormatError(
+        f"{Path(path).name} : format inconnu (en-tête : {header[:120]!r}). Colonnes attendues : "
+        + " ou ".join(", ".join(sorted(r)) for r in FORMATS.values()))
+
+
+def read_source(path) -> pd.DataFrame:
+    """Toutes les lignes exploitables d'un fichier : colonnes `title` et `tag` (non filtrées)."""
+    fmt, sep = detect_format(path)
+    df = pd.read_csv(path, sep=sep, dtype=str, keep_default_na=False, encoding="utf-8-sig")
+    df.columns = [c.strip().lower() for c in df.columns]
+    if fmt == "posts":
+        df = df[df["tag_position"].str.strip() == "0"].drop_duplicates("post_id")
+        df = df.rename(columns={"tag_name": "tag"})
+    else:
+        df = df.rename(columns={"question": "title", "tag1": "tag"})
+        df = df.drop_duplicates("title")
+    df = df[["title", "tag"]].apply(lambda s: s.str.strip())
+    df["tag"] = df["tag"].str.lower()
+    return df[(df["title"] != "") & (df["tag"] != "")].reset_index(drop=True)
+
+
+def source_files(sources_dir=SOURCES_DIR) -> list[Path]:
+    """Les CSV sources, triés par nom (ordre stable : les plus anciens d'abord)."""
+    return sorted(Path(sources_dir).glob("*.csv"))
+
+
+def normalize_title(s: pd.Series) -> pd.Series:
+    return s.str.casefold().str.replace(r"\s+", " ", regex=True).str.strip()
+
+
+def load_dataset(sources_dir=SOURCES_DIR, tags_path=TAGS_PATH) -> pd.DataFrame:
+    """Une ligne par question : `title`, `tag` (parmi data/tags.json), `source` (nom du fichier).
+
+    Un titre déjà présent dans un fichier précédent (ordre alphabétique) est ignoré, pour
+    qu'une même question ne puisse pas se retrouver à la fois en train et en test.
     """
-    df = pd.read_csv(path)
-    df = df[df["tag_position"] == 0][["post_id", "title", "tag_name"]]
-    df = df.dropna().drop_duplicates("post_id")
-    top_tags = df["tag_name"].value_counts().head(top_n).index
-    df = df[df["tag_name"].isin(top_tags)].reset_index(drop=True)
-    return df
+    tags = set(load_tags(tags_path))
+    frames, seen = [], set()
+    for path in source_files(sources_dir):
+        df = read_source(path)
+        df = df[df["tag"].isin(tags)]
+        key = normalize_title(df["title"])
+        df = df[~key.isin(seen)].assign(source=path.stem)
+        seen.update(key)
+        frames.append(df)
+    if not frames:
+        raise FileNotFoundError(f"aucun CSV dans {sources_dir}")
+    return pd.concat(frames, ignore_index=True)
 
 
-def split(df):
-    """Split train/test stratifié, identique pour les deux modèles."""
-    return train_test_split(
-        df["title"].tolist(),
-        df["tag_name"].tolist(),
-        test_size=TEST_SIZE,
-        random_state=SEED,
-        stratify=df["tag_name"],
-    )
+def split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(train, test) : split 80/20 stratifié fait indépendamment pour chaque source.
+
+    Les tags trop rares dans une source (moins de 2 exemples) vont entièrement en train.
+    """
+    from sklearn.model_selection import train_test_split
+
+    trains, tests = [], []
+    for _, part in df.groupby("source", sort=True):
+        counts = part["tag"].value_counts()
+        rare = part["tag"].isin(counts[counts < 2].index)
+        train, test = train_test_split(part[~rare], test_size=TEST_SIZE, random_state=SEED,
+                                       stratify=part.loc[~rare, "tag"])
+        trains += [train, part[rare]]
+        tests.append(test)
+    return pd.concat(trains), pd.concat(tests)
