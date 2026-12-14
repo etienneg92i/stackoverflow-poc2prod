@@ -1,14 +1,22 @@
-"""Modèle 1 : TF-IDF (mots + caractères) + régression logistique."""
+"""Modèle 1 : TF-IDF (mots + caractères) + régression logistique.
+
+    python -m src.train_baseline                  # -> models/
+    python -m src.train_baseline --out candidate  # entraîne un candidat sans toucher à models/
+"""
+import argparse
 import json
+from pathlib import Path
 
 import joblib
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, classification_report, f1_score
+from sklearn.metrics import classification_report
 from sklearn.model_selection import GridSearchCV
 from sklearn.pipeline import FeatureUnion, Pipeline
 
 from src.data import MODELS_DIR, SEED, load_dataset, split
+from src.evaluate import evaluate
+from src.portable import export as export_portable
 
 
 def build_pipeline():
@@ -25,30 +33,33 @@ def build_pipeline():
 
 
 def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--out", type=Path, default=MODELS_DIR, help="dossier de sortie")
+    args = p.parse_args()
+
     df = load_dataset()
-    X_train, X_test, y_train, y_test = split(df)
-    print(f"{len(df)} posts, {df.tag_name.nunique()} tags | train={len(X_train)} test={len(X_test)}")
+    train, test = split(df)
+    print(f"{len(df)} questions, {df.tag.nunique()} tags | train={len(train)} test={len(test)}")
+    print(df.groupby("source").size().to_string())
 
     search = GridSearchCV(build_pipeline(), {"clf__C": [1, 5, 10, 30]},
                           cv=5, scoring="f1_macro", n_jobs=-1)
-    search.fit(X_train, y_train)
+    search.fit(train["title"].tolist(), train["tag"].tolist())
     print("Meilleurs paramètres :", search.best_params_)
 
     model = search.best_estimator_
-    y_pred = model.predict(X_test)
-    metrics = {
-        "accuracy": accuracy_score(y_test, y_pred),
-        "f1_macro": f1_score(y_test, y_pred, average="macro"),
-        "f1_weighted": f1_score(y_test, y_pred, average="weighted"),
-        "best_params": search.best_params_,
-    }
-    print(classification_report(y_test, y_pred, zero_division=0))
-    print(metrics)
+    print(classification_report(test["tag"], model.predict(test["title"].tolist()), zero_division=0))
+    metrics = evaluate(model.predict, test)
+    metrics["best_params"] = search.best_params_
+    metrics["data"] = {"n_train": len(train), "n_test": len(test),
+                       "sources": df.groupby("source").size().to_dict()}
+    print(json.dumps({k: metrics[k] for k in ("accuracy", "f1_macro", "f1_weighted")}))
 
-    MODELS_DIR.mkdir(exist_ok=True)
-    joblib.dump(model, MODELS_DIR / "girard_etienne_baseline.joblib")
-    (MODELS_DIR / "baseline_metrics.json").write_text(json.dumps(metrics, indent=2))
-    print("Modèle sauvegardé dans", MODELS_DIR / "girard_etienne_baseline.joblib")
+    args.out.mkdir(parents=True, exist_ok=True)
+    joblib.dump(model, args.out / "girard_etienne_baseline.joblib")
+    export_portable(model, args.out / "baseline_portable.npz")   # version servie par l'API
+    (args.out / "baseline_metrics.json").write_text(json.dumps(metrics, indent=2))
+    print("Modèle sauvegardé dans", args.out)
 
 
 if __name__ == "__main__":

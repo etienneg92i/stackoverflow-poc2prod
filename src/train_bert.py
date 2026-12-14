@@ -48,8 +48,9 @@ def main():
     torch.manual_seed(SEED)
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    df = load_dataset()
-    X_train, X_test, y_train, y_test = split(df)
+    train, test = split(load_dataset())
+    X_train, y_train = train["title"].tolist(), train["tag"].tolist()
+    X_test, y_test = test["title"].tolist(), test["tag"].tolist()
     labels = sorted(set(y_train))
     label2id = {l: i for i, l in enumerate(labels)}
     id2label = {i: l for l, i in label2id.items()}

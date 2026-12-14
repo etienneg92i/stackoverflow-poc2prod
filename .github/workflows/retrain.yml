@@ -1,0 +1,95 @@
+# Réentraînement du modèle baseline quand les données changent.
+#
+# - PR qui touche data/ : valide les données, entraîne un candidat, le compare au modèle en
+#   production sur le même jeu de test et poste le rapport en commentaire. Rien n'est commité.
+# - Push sur main (PR de données fusionnée) ou lancement manuel : même chose puis, si le
+#   candidat ne régresse pas, ouvre une PR « Nouveau modèle baseline » avec les fichiers du
+#   modèle. La fusionner déclenche la CI, puis le redéploiement Render.
+name: Retrain
+
+on:
+  pull_request:
+    paths: ["data/**", "src/data.py", "src/train_baseline.py", "src/evaluate.py", "src/validate_data.py"]
+  push:
+    branches: [main]
+    paths: ["data/**", "src/data.py", "src/train_baseline.py"]
+  workflow_dispatch:
+
+concurrency:
+  group: retrain-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write        # pousser la branche du nouveau modèle
+  pull-requests: write   # commenter / ouvrir la PR
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PROMOTE: ${{ github.event_name != 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-*.txt
+      - run: pip install -r requirements-dev.txt
+
+      - name: Valider les données
+        run: python -m src.validate_data --report "$GITHUB_STEP_SUMMARY"
+
+      - name: Entraîner un candidat
+        run: python -m src.train_baseline --out candidate
+
+      - name: Comparer au modèle en production
+        run: python -m src.evaluate --candidate candidate --production models --report report.md
+
+      - name: Ajouter le rapport au résumé
+        if: always() && hashFiles('report.md') != ''
+        run: cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commenter la PR
+        if: always() && github.event_name == 'pull_request' && hashFiles('report.md') != ''
+        continue-on-error: true   # PR venant d'un fork : jeton en lecture seule
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment ${{ github.event.pull_request.number }} --body-file report.md --edit-last --create-if-none
+
+      - name: Promouvoir le candidat
+        if: env.PROMOTE == 'true'
+        run: cp candidate/girard_etienne_baseline.joblib candidate/baseline_portable.npz candidate/baseline_metrics.json models/
+
+      # Les PR ouvertes par GITHUB_TOKEN ne déclenchent pas la CI : on teste ici avec le nouveau modèle.
+      - name: Tests avec le nouveau modèle
+        if: env.PROMOTE == 'true'
+        run: pytest -q
+
+      - name: Ouvrir la PR du nouveau modèle
+        if: env.PROMOTE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: model/baseline-${{ github.run_id }}
+        run: |
+          if git diff --quiet -- models/baseline_metrics.json; then
+            echo "Métriques identiques au modèle en production : rien à promouvoir." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add models/
+          git commit -m "Retrain baseline model on current data (run ${{ github.run_id }})"
+          git push origin "$BRANCH"
+          {
+            cat report.md
+            echo
+            echo "Entraîné par le run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} (tests passés avec ce modèle)."
+          } > pr_body.md
+          if ! gh pr create --base main --head "$BRANCH" --title "Nouveau modèle baseline (run ${{ github.run_id }})" --body-file pr_body.md; then
+            url="${{ github.server_url }}/${{ github.repository }}/compare/main...$BRANCH?expand=1"
+            echo "::warning::PR non créée (autoriser Actions à créer des PR dans Settings > Actions). À ouvrir : $url"
+            echo "Branche poussée, PR à ouvrir : $url" >> "$GITHUB_STEP_SUMMARY"
+          fi

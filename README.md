@@ -2,8 +2,9 @@
 
 Prédit automatiquement le tag principal d'une question StackOverflow à partir de son titre.
 
-Données : `stackoverflow_posts.csv` (titre + tags). On garde le tag principal (`tag_position == 0`)
-et les 20 tags les plus fréquents (~3 300 posts, 71 % du dataset), split train/test 80/20 stratifié.
+Données : les CSV de [data/raw/](data/raw/) (titre + tags). On garde le tag principal de chaque
+question parmi les 20 tags suivis ([data/tags.json](data/tags.json)), split train/test 80/20
+stratifié par fichier source. Voir « Données et réentraînement » plus bas.
 
 ## Modèles
 
@@ -101,10 +102,56 @@ L'image sert les deux modèles sans torch ni scikit-learn (voir « Mise en ligne
 les poids BERT ONNX sont téléchargés depuis la release GitHub pendant le build.
 [Dockerfile.app](Dockerfile.app) construit l'interface Streamlit.
 
+### Données et réentraînement
+
+Ajouter des données = déposer un CSV dans [data/raw/](data/raw/) et ouvrir une PR.
+
+| Fichier | Format | Tag principal |
+|---|---|---|
+| `stackoverflow_posts.csv` (2009) | `post_id,tag_name,tag_id,tag_position,title`, une ligne par tag | `tag_position == 0` |
+| `stackoverflow_questions_2026.csv` | `question;tag1;…;tag5` | `tag1` |
+
+Le format et le séparateur sont détectés à partir de l'en-tête ([src/data.py](src/data.py)).
+
+- **Tags figés** : les 20 tags prédits sont listés dans [data/tags.json](data/tags.json). C'est
+  le contrat de l'API et de la tête de BERT, donc les lignes dont le tag principal n'en fait
+  pas partie sont ignorées. Changer cette liste est une décision volontaire, qui impose de
+  réentraîner BERT.
+- **Split stable** : le split 80/20 est fait fichier par fichier, avec une graine fixe. Ajouter
+  un fichier ne change donc jamais le jeu de test des fichiers existants : les métriques
+  restent comparables, et le split de `stackoverflow_posts.csv` est identique à celui
+  d'origine.
+- **Pas de fuite** : un titre déjà présent dans un fichier précédent est ignoré, pour qu'une
+  même question ne se retrouve pas à la fois en train et en test.
+
+```bash
+python -m src.validate_data                         # contrôle des CSV (format, vides, doublons, tags)
+python -m src.train_baseline --out candidate        # entraîne un candidat sans toucher à models/
+python -m src.evaluate --candidate candidate --production models   # compare sur le même jeu de test
+```
+
+Le workflow [retrain.yml](.github/workflows/retrain.yml) automatise ces étapes :
+
+1. **PR qui modifie `data/`** : valide les données, entraîne un candidat, le compare au modèle
+   en production et poste le rapport (scores globaux et par source) en commentaire de la PR.
+2. **Fusion dans `main`** (ou lancement manuel) : mêmes étapes. Si le candidat ne régresse pas,
+   le workflow lance les tests avec ce modèle, puis ouvre une PR « Nouveau modèle baseline »
+   avec `models/`.
+3. **Fusion de cette PR** : la CI tourne, puis Render redéploie une fois les vérifications
+   passées.
+
+Critère de promotion : le candidat est rejeté s'il perd plus de 0,01 d'accuracy ou de F1
+macro au global, ou plus de 0,03 d'accuracy sur une source d'au moins 100 exemples de test.
+Le second critère empêche les nouvelles données de faire oublier les anciennes.
+
+BERT n'est pas réentraîné automatiquement (~1 h de CPU). Pour le réentraîner :
+`python -m src.train_bert`, puis `python -m src.export_onnx`, puis publier le `.onnx` dans une
+release.
+
 ### Intégration continue
 
 [.github/workflows/ci.yml](.github/workflows/ci.yml) lance à chaque push / PR :
-1. les tests `pytest` ;
+1. les tests `pytest` et la validation des données ;
 2. la construction de l'image Docker, puis un test de fumée (`/health`, une prédiction par modèle).
 
 ### Mise en ligne (Render)
@@ -120,7 +167,8 @@ les poids BERT ONNX sont téléchargés depuis la release GitHub pendant le buil
   ([Dockerfile.app](Dockerfile.app)), qui appelle l'API via `API_URL`.
 
 Sur [render.com](https://render.com) : *New → Blueprint*, choisir ce repo. Render construit
-les images et redéploie à chaque push sur `main`. Si l'URL attribuée à l'API n'est pas
+les images et redéploie à chaque push sur `main`, une fois la CI GitHub passée
+(`autoDeployTrigger: checksPass`). Si l'URL attribuée à l'API n'est pas
 `https://stackoverflow-tagger.onrender.com`, corriger `API_URL` du service app.
 Le plan gratuit met les services en veille après 15 min d'inactivité : la première requête
 suivante prend ~30-60 s (l'app utilise alors son modèle embarqué si l'API dort encore).
