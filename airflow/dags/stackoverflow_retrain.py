@@ -67,10 +67,11 @@ def stackoverflow_retrain():
         return plan["baseline"]
 
     @task(execution_timeout=timedelta(minutes=30))
-    def train_baseline(plan: dict) -> None:
+    def train_baseline(plan: dict) -> str:
         from src.pipeline.workspace import run_module
         ws, _, cand = _paths(plan)
         run_module(ws, "src.train_baseline", "--out", cand)
+        return str(cand / "baseline_metrics.json")
 
     @task
     def evaluate_baseline(plan: dict) -> bool:
@@ -83,17 +84,19 @@ def stackoverflow_retrain():
         return plan["bert"]
 
     @task(execution_timeout=timedelta(hours=4))
-    def train_bert(plan: dict) -> None:
+    def train_bert(plan: dict) -> str:
         from src.pipeline.workspace import run_module
         ws, _, cand = _paths(plan)
         epochs = get_current_context()["params"]["bert_epochs"]
         run_module(ws, "src.train_bert", "--out", cand, "--epochs", epochs)
+        return str(cand / "bert_metrics.json")
 
     @task(execution_timeout=timedelta(minutes=30))
-    def export_bert_onnx(plan: dict) -> None:
+    def export_bert_onnx(plan: dict) -> str:
         from src.pipeline.workspace import run_module
         ws, _, cand = _paths(plan)
         run_module(ws, "src.export_onnx", "--models-dir", cand)
+        return str(cand / "bert_onnx_metrics.json")
 
     @task(execution_timeout=timedelta(minutes=30))
     def evaluate_bert(plan: dict) -> bool:
