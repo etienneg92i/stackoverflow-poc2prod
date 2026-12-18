@@ -11,6 +11,7 @@ from transformers import (AutoModelForSequenceClassification, AutoTokenizer,
                           get_linear_schedule_with_warmup)
 
 from src.data import MODELS_DIR, SEED, load_dataset, split
+from src.evaluate import evaluate
 
 MAX_LEN = 48  # les titres dépassent rarement ~30 tokens
 
@@ -100,15 +101,16 @@ def main():
               f"f1_macro={f1_score(y_test, y_pred, average='macro'):.4f}", flush=True)
 
     print(classification_report(y_test, y_pred, zero_division=0))
-    metrics = {
-        "accuracy": accuracy_score(y_test, y_pred),
-        "f1_macro": f1_score(y_test, y_pred, average="macro"),
-        "f1_weighted": f1_score(y_test, y_pred, average="weighted"),
+    # Même format que baseline_metrics.json : scores globaux et par source (`by_source`).
+    metrics = evaluate(lambda _: y_pred, test)
+    metrics.update({
         "model_name": args.model_name,
         "epochs": args.epochs,
         "class_weights": weights is not None,
-    }
-    print(metrics)
+        "data": {"n_train": len(train), "n_test": len(test),
+                 "train_sources": sorted(train["source"].unique())},
+    })
+    print({k: metrics[k] for k in ("accuracy", "f1_macro", "f1_weighted")})
 
     out_dir = MODELS_DIR / "girard_etienne_bert"
     out_dir.mkdir(parents=True, exist_ok=True)
