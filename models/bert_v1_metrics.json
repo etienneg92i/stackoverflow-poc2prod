@@ -1,7 +1,29 @@
 {
-  "accuracy": 0.5749235474006116,
-  "f1_macro": 0.456698659288195,
-  "f1_weighted": 0.5511093489415924,
+  "accuracy": 0.49200376293508935,
+  "f1_macro": 0.39228754358134604,
+  "f1_weighted": 0.47398294037183286,
+  "n": 1063,
+  "by_source": {
+    "stackoverflow_posts": {
+      "accuracy": 0.5749235474006116,
+      "f1_macro": 0.456698659288195,
+      "f1_weighted": 0.5511093489415924,
+      "n": 654
+    },
+    "stackoverflow_questions_2026": {
+      "accuracy": 0.3594132029339853,
+      "f1_macro": 0.20971720995394963,
+      "f1_weighted": 0.3794226554525175,
+      "n": 409
+    }
+  },
   "model_name": "bert-base-uncased",
-  "epochs": 4
+  "epochs": 4,
+  "data": {
+    "n_train": 2616,
+    "n_test": 1063,
+    "train_sources": [
+      "stackoverflow_posts"
+    ]
+  }
 }

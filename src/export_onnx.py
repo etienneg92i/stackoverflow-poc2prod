@@ -75,15 +75,13 @@ def main():
 
     q, q_labels = _bert_onnx_probas(titles)
     assert list(q_labels) == list(labels)
-    from sklearn.metrics import accuracy_score, f1_score
-    y_pred = labels[q.argmax(1)]
-    metrics = {
-        "accuracy": accuracy_score(y_test, y_pred),
-        "f1_macro": f1_score(y_test, y_pred, average="macro"),
-        "f1_weighted": f1_score(y_test, y_pred, average="weighted"),
+    from src.evaluate import evaluate
+    y_pred = labels[q.argmax(1)].tolist()
+    metrics = evaluate(lambda _: y_pred, test)  # scores globaux et par source
+    metrics.update({
         "model_name": "bert-base-uncased (ONNX, int8 dynamique)",
         "agreement_with_original": float((ref.argmax(1) == q.argmax(1)).mean()),
-    }
+    })
     (MODELS_DIR / "bert_onnx_metrics.json").write_text(json.dumps(metrics, indent=2))
     print(f"accuracy BERT d'origine : {(labels[ref.argmax(1)] == y_test).mean():.4f}")
     print(f"accuracy ONNX int8      : {metrics['accuracy']:.4f}  (F1 macro {metrics['f1_macro']:.4f})")
