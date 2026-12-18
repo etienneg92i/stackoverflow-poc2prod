@@ -136,7 +136,10 @@ Le workflow [retrain.yml](.github/workflows/retrain.yml) automatise ces étapes 
    en production et poste le rapport (scores globaux et par source) en commentaire de la PR.
 2. **Fusion dans `main`** (ou lancement manuel) : mêmes étapes. Si le candidat ne régresse pas,
    le workflow lance les tests avec ce modèle, puis ouvre une PR « Nouveau modèle baseline »
-   avec `models/`.
+   avec `models/` et lance la CI complète sur sa branche. Une PR ouverte avec `GITHUB_TOKEN`
+   ne déclenche pas la CI d'elle-même : GitHub affiche seulement un run vide en échec
+   (« workflow file issue »), qu'on peut ignorer. Les checks à suivre sont ceux de la CI
+   lancée par le workflow.
 3. **Fusion de cette PR** : la CI tourne, puis Render redéploie une fois les vérifications
    passées.
 
