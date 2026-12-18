@@ -4,7 +4,8 @@ import json
 import pandas as pd
 import pytest
 
-from src.data import (DataFormatError, detect_format, load_dataset, read_source, split)
+from src.data import (DataFormatError, detect_format, load_dataset, read_source, source_label,
+                      split)
 from src.evaluate import report
 from src.validate_data import check
 
@@ -124,3 +125,10 @@ def test_split_handles_sources_too_small_to_stratify(tmp_path, tags_path):
     train, test = split(load_dataset(raw, tags_path))
     assert (test["source"] == "b_small").sum() == 2
     assert (train["source"] == "b_small").sum() == 4
+
+
+def test_source_labels_are_readable_and_dated():
+    assert source_label("stackoverflow_posts") == "Posts 2009"
+    assert source_label("stackoverflow_questions_2026") == "Questions 2026"
+    assert source_label("stackoverflow_questions_2027_01_04") == "Ingestion du 04/01/2027"
+    assert source_label("my_custom_file") == "my_custom_file"

@@ -54,3 +54,20 @@ def test_fallback_is_retried_when_the_api_comes_back(monkeypatch):
     at.button(key="retry_api").click().run()
     assert not at.exception, at.exception
     assert any("API injoignable" in m.value for m in at.markdown)   # toujours fermée ici
+
+
+def test_header_and_data_tab_follow_the_training_data():
+    """Les chiffres viennent des métriques : ils suivront l'ajout de données."""
+    import json
+    from pathlib import Path
+    data = json.loads((Path(__file__).parent.parent / "models" / "baseline_metrics.json")
+                      .read_text())["data"]
+    at = run_app()
+    hero = " ".join(m.value for m in at.markdown if "hero" in m.value)
+    assert f"{data['n_train']:,}".replace(",", "\u202f") in hero
+    assert "~3" not in hero
+    metrics = {m.label: m.value for m in at.metric}
+    assert metrics["Sources"] == str(len(data["sources"]))
+    sources = at.dataframe[-1].value
+    assert sources["questions"].tolist() == list(data["sources"].values())
+

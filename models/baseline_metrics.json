@@ -26,6 +26,29 @@
     "sources": {
       "stackoverflow_posts": 3270,
       "stackoverflow_questions_2026": 2044
-    }
+    },
+    "by_tag": {
+      "python": 619,
+      "c#": 565,
+      "java": 434,
+      "php": 424,
+      "c++": 393,
+      "javascript": 366,
+      "iphone": 185,
+      "c": 174,
+      "android": 171,
+      "sql": 136,
+      "html": 129,
+      "asp.net": 124,
+      ".net": 112,
+      "jquery": 105,
+      "ruby-on-rails": 93,
+      "sql-server": 53,
+      "wpf": 45,
+      "mysql": 42,
+      "objective-c": 41,
+      "asp.net-mvc": 40
+    },
+    "fingerprint": "7bdfe032c2901a04"
   }
 }
