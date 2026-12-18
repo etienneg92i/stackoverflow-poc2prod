@@ -1,0 +1,29 @@
+# Surveillance de la production, chaque matin : l'API Render répond, les deux modèles
+# prédisent correctement et les métriques servies sont celles de main (sinon le dernier
+# modèle fusionné n'est pas déployé). En cas d'échec, le run est rouge et GitHub prévient
+# par e-mail. Même logique que le DAG Airflow stackoverflow_monitor (src/pipeline/monitor.py).
+name: Monitor
+
+on:
+  schedule:
+    - cron: "0 6 * * *"     # 6 h UTC (7 h ou 8 h à Paris)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-*.lock
+      - run: "pip install --require-hashes --only-binary :all: -r requirements-dev.lock"
+      - name: Contrôles
+        shell: bash   # pipefail : un contrôle en échec fait échouer l'étape malgré tee
+        run: python -m src.pipeline.monitor | tee -a "$GITHUB_STEP_SUMMARY"

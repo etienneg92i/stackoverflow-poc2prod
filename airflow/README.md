@@ -1,7 +1,10 @@
 # Orchestration avec Airflow
 
-Airflow 3 pilote le cycle de vie des modèles. GitHub Actions garde la CI/CD : tests, image
-Docker, déploiement sur Render.
+Variante Airflow 3 de la chaîne qui tourne sur GitHub Actions (ingest.yml, retrain.yml,
+monitor.yml) : mêmes étapes, même code (`src/pipeline/`), plus le réentraînement de BERT,
+trop long pour un runner GitHub. Elle demande Docker. La CI
+([airflow.yml](../.github/workflows/airflow.yml)) charge les DAG et exécute le DAG de
+réentraînement à chaque changement, ce qui la garde opérationnelle.
 
 ```
             stackoverflow_ingest (hebdo)            stackoverflow_retrain (quotidien)
@@ -65,9 +68,8 @@ ouvertes par Airflow déclenchent normalement la CI.
 La CI ([airflow.yml](../.github/workflows/airflow.yml)) charge les DAG, exécute
 `stackoverflow_retrain` pour de vrai (baseline seul, sans publication) et construit l'image.
 
-## Rôle de retrain.yml
+## Avec GitHub Actions
 
-Le workflow GitHub [retrain.yml](../.github/workflows/retrain.yml) reste le contrôle des PR
-de données : il commente la comparaison entre le candidat et la production. Il ne promeut
-plus de modèle après une fusion : c'est le rôle de `stackoverflow_retrain`. Son lancement
-manuel (*Run workflow*) permet encore de promouvoir le baseline quand Airflow ne tourne pas.
+Si Airflow tourne en plus des workflows GitHub, désactiver ingest.yml et monitor.yml, qui
+font le même travail. Côté baseline, retrain.yml et `stackoverflow_retrain` proposeraient
+chacun une PR : garder celle d'Airflow, qui inclut BERT.
