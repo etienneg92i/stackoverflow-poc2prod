@@ -42,35 +42,41 @@ def last_ingested(files: list[Path]) -> datetime | None:
     return max(dates, default=None)
 
 
+def _page(client: httpx.Client, tag: str, page: int, start: datetime, end: datetime,
+          key: str) -> dict:
+    """Une page de résultats de l'API pour `tag` (erreur explicite si l'API refuse)."""
+    params = {"site": "stackoverflow", "tagged": tag, "sort": "creation", "order": "desc",
+              "fromdate": int(start.timestamp()), "todate": int(end.timestamp()) - 1,
+              "pagesize": 100, "page": page}
+    if key:
+        params["key"] = key
+    r = client.get(API, params=params)
+    data = r.json()
+    if r.status_code != 200 or "error_id" in data:
+        raise RuntimeError(f"API Stack Exchange : {data.get('error_message', r.text[:300])}")
+    return data
+
+
 def fetch_questions(tags: list[str], start: datetime, end: datetime, key: str = "",
                     max_pages: int = 1, client: httpx.Client | None = None,
                     sleep=time.sleep) -> list[dict]:
     """Questions créées dans [start, end) portant l'un des `tags` (dédupliquées)."""
     client = client or httpx.Client(timeout=30)
-    seen, out = set(), []
-    for tag in tags:
+    found: dict[int, dict] = {}
+    for i, tag in enumerate(tags, 1):
         for page in range(1, max_pages + 1):
-            params = {"site": "stackoverflow", "tagged": tag, "sort": "creation", "order": "desc",
-                      "fromdate": int(start.timestamp()), "todate": int(end.timestamp()) - 1,
-                      "pagesize": 100, "page": page}
-            if key:
-                params["key"] = key
-            r = client.get(API, params=params)
-            data = r.json()
-            if r.status_code != 200 or "error_id" in data:
-                raise RuntimeError(f"API Stack Exchange ({tag}) : {data.get('error_message', r.text[:300])}")
+            data = _page(client, tag, page, start, end, key)
             for q in data.get("items", []):
-                if q["question_id"] not in seen:
-                    seen.add(q["question_id"])
-                    out.append({"question_id": q["question_id"], "title": html.unescape(q["title"]),
-                                "tags": q.get("tags", [])})
-            log.info("%s page %d : %d questions (quota restant %s)", tag, page,
+                found.setdefault(q["question_id"], {"question_id": q["question_id"],
+                                                    "title": html.unescape(q["title"]),
+                                                    "tags": q.get("tags", [])})
+            log.info("tag %d/%d, page %d : %d questions (quota restant %s)", i, len(tags), page,
                      len(data.get("items", [])), data.get("quota_remaining"))
             if data.get("backoff"):          # demandé par l'API avant la requête suivante
                 sleep(int(data["backoff"]))
             if not data.get("has_more"):
                 break
-    return out
+    return list(found.values())
 
 
 def to_frame(questions: list[dict], tracked: list[str], known_titles: set[str]) -> pd.DataFrame:

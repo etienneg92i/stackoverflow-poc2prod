@@ -148,7 +148,9 @@ def test_dockerfile_of_the_repo_names_the_served_bert():
 def test_pr_body_lists_reports_and_skipped_models():
     plan = {"fingerprint": "abc", "reasons": {"baseline": "données modifiées", "bert": "désactivé"}}
     body = retrain.pr_body({"baseline": {"report": "## Rapport baseline"}}, plan, "run 1", None)
-    assert "## Rapport baseline" in body and "bert (désactivé)" in body and "`abc`" in body
+    assert "## Rapport baseline" in body
+    assert "bert (désactivé)" in body
+    assert "`abc`" in body
 
 
 # --- copie de travail -------------------------------------------------------------------
@@ -224,10 +226,19 @@ def test_monitor_checks_pass_on_a_healthy_api():
     assert monitor.check_deployed_metrics(API, "o/r", client=_prod()) == {"baseline": 0.5, "bert": 0.5}
 
 
-def test_monitor_checks_fail_with_a_clear_message():
+def test_monitor_health_fails_when_a_model_is_missing():
+    client = _prod(health={"status": "ok", "models": ["baseline"]})
     with pytest.raises(monitor.CheckFailed, match="bert"):
-        monitor.check_health(API, _prod(health={"status": "ok", "models": ["baseline"]}))
+        monitor.check_health(API, client)
+
+
+def test_monitor_predictions_fail_on_a_wrong_tag():
+    client = _prod(wrong_tag="php")
     with pytest.raises(monitor.CheckFailed, match="attendu python"):
-        monitor.check_predictions(API, _prod(wrong_tag="php"))
+        monitor.check_predictions(API, client)
+
+
+def test_monitor_detects_a_stale_deployment():
+    client = _prod(deployed_acc=0.4)
     with pytest.raises(monitor.CheckFailed, match="pas celui de main"):
-        monitor.check_deployed_metrics(API, "o/r", client=_prod(deployed_acc=0.4))
+        monitor.check_deployed_metrics(API, "o/r", client=client)

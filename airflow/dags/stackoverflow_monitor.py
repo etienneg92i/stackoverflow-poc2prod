@@ -11,7 +11,7 @@
 """
 from datetime import datetime, timedelta
 
-from airflow.sdk import dag, task
+from airflow.sdk import chain, dag, task
 
 
 @dag(
@@ -45,8 +45,7 @@ def stackoverflow_monitor():
         s = settings()
         return monitor.check_deployed_metrics(s.api_url, s.github_repo, s.repo_ref)
 
-    h = health()
-    h >> [predictions(), deployed_metrics()]
+    chain(health(), [predictions(), deployed_metrics()])
 
 
 stackoverflow_monitor()

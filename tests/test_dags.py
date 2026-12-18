@@ -16,7 +16,7 @@ def dagbag():
         from airflow.dag_processing.dagbag import DagBag
     except ImportError:                       # Airflow < 3.1
         from airflow.models.dagbag import DagBag
-    return DagBag(dag_folder=str(DAGS_DIR), include_examples=False)
+    return DagBag(dag_folder=str(DAGS_DIR))  # exemples désactivés par AIRFLOW__CORE__LOAD_EXAMPLES
 
 
 def test_no_import_errors(dagbag):

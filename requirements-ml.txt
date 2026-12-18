@@ -1,6 +1,10 @@
 # Étapes ML du pipeline Airflow (entraînement, export ONNX, évaluation), installées dans un
 # environnement séparé d'Airflow (airflow/Dockerfile) : scikit-learn reste à la version qui a
-# produit girard_etienne_baseline.joblib. torch en version CPU.
+# produit girard_etienne_baseline.joblib. torch en version CPU :
+#   uv pip compile requirements-ml.txt --universal --generate-hashes --python-version 3.13 \
+#     --torch-backend cpu -o requirements-ml.lock
+# (sans --emit-index-url : une ligne --index-url dans le lock ferait ignorer à pip
+# l'index PyTorch passé par --extra-index-url).
 pandas>=2.2
 scikit-learn==1.8.0
 joblib>=1.4

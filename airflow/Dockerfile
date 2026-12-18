@@ -10,17 +10,18 @@ FROM apache/airflow:3.4.1-python3.13
 USER root
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git \
- && rm -rf /var/lib/apt/lists/*
-RUN python -m venv /opt/ml && chown -R airflow: /opt/ml
+ && rm -rf /var/lib/apt/lists/* \
+ && python -m venv /opt/ml \
+ && chown -R airflow: /opt/ml
 USER airflow
 
-# pandas pour src/pipeline (lecture des CSV pendant l'ingestion), à la version des contraintes
-# officielles d'Airflow pour ne rien casser.
-RUN pip install --no-cache-dir "apache-airflow==${AIRFLOW_VERSION}" pandas \
-    --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-3.13.txt"
-
-COPY requirements-ml.lock /tmp/requirements-ml.lock
-RUN /opt/ml/bin/pip install --no-cache-dir --require-hashes --only-binary :all: \
+# Environnement d'Airflow : pandas pour src/pipeline (lecture des CSV pendant l'ingestion),
+# aux versions des contraintes officielles d'Airflow (requirements-airflow.txt).
+# Environnement ML : torch CPU depuis l'index PyTorch (le lock ne fixe pas d'index, sinon
+# pip ignorerait --extra-index-url).
+COPY requirements-airflow.lock requirements-ml.lock /tmp/
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r /tmp/requirements-airflow.lock \
+ && /opt/ml/bin/pip install --no-cache-dir --require-hashes --only-binary :all: \
     --extra-index-url https://download.pytorch.org/whl/cpu -r /tmp/requirements-ml.lock
 
 ENV SO_PYTHON=/opt/ml/bin/python \

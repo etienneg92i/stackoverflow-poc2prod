@@ -15,7 +15,7 @@ BERT prend ~1 h sur CPU : train_bert=false pour ne réentraîner que le baseline
 """
 from datetime import datetime, timedelta
 
-from airflow.sdk import Param, dag, get_current_context, task
+from airflow.sdk import Param, chain, dag, get_current_context, task
 
 DAG_ID = "stackoverflow_retrain"
 
@@ -58,9 +58,9 @@ def stackoverflow_retrain():
         return plan["baseline"] or plan["bert"]
 
     @task
-    def validate_data(plan: dict) -> None:
+    def validate_data(plan: dict) -> str:
         from src.pipeline.workspace import run_module
-        run_module(_paths(plan)[0], "src.validate_data")
+        return run_module(_paths(plan)[0], "src.validate_data")[1]
 
     @task.short_circuit(ignore_downstream_trigger_rules=False)
     def baseline_needed(plan: dict) -> bool:
@@ -145,14 +145,12 @@ def stackoverflow_retrain():
                                     retrain.changes(ws, cand, promoted, onnx_url), title, body, s)
 
     plan = prepare()
-    gate = anything_to_train(plan)
     valid = validate_data(plan)
-    b_eval = evaluate_baseline(plan)
-    m_eval = evaluate_bert(plan)
-    gate >> valid
-    valid >> baseline_needed(plan) >> train_baseline(plan) >> b_eval
-    valid >> bert_needed(plan) >> train_bert(plan) >> export_bert_onnx(plan) >> m_eval
-    [b_eval, m_eval] >> publish(plan)
+    b_eval, m_eval = evaluate_baseline(plan), evaluate_bert(plan)
+    chain(anything_to_train(plan), valid)
+    chain(valid, baseline_needed(plan), train_baseline(plan), b_eval)
+    chain(valid, bert_needed(plan), train_bert(plan), export_bert_onnx(plan), m_eval)
+    chain([b_eval, m_eval], publish(plan))
 
 
 stackoverflow_retrain()

@@ -15,7 +15,7 @@
 """
 from datetime import datetime, timedelta
 
-from airflow.sdk import Param, dag, get_current_context, task
+from airflow.sdk import Param, chain, dag, get_current_context, task
 
 DAG_ID = "stackoverflow_ingest"
 
@@ -118,7 +118,7 @@ def stackoverflow_ingest():
     plan = prepare()
     result = fetch_questions(plan)
     report = validate_data(plan, result)
-    has_new_questions(result) >> report
+    chain(has_new_questions(result), report)
     publish(plan, result, report)
 
 
