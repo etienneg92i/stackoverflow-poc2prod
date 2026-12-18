@@ -23,6 +23,7 @@ import pandas as pd
 log = logging.getLogger(__name__)
 API = "https://api.stackexchange.com/2.3/questions"
 PREFIX = "stackoverflow_questions_"
+PAUSE = 0.25   # s entre deux requêtes : l'API bannit ~1 jour une IP trop rapide
 
 
 def file_name(end: datetime) -> str:
@@ -72,8 +73,7 @@ def fetch_questions(tags: list[str], start: datetime, end: datetime, key: str = 
                                                     "tags": q.get("tags", [])})
             log.info("tag %d/%d, page %d : %d questions (quota restant %s)", i, len(tags), page,
                      len(data.get("items", [])), data.get("quota_remaining"))
-            if data.get("backoff"):          # demandé par l'API avant la requête suivante
-                sleep(int(data["backoff"]))
+            sleep(max(PAUSE, int(data.get("backoff") or 0)))   # backoff : imposé par l'API
             if not data.get("has_more"):
                 break
     return list(found.values())
@@ -95,3 +95,60 @@ def to_frame(questions: list[dict], tracked: list[str], known_titles: set[str]) 
 
 def write_csv(df: pd.DataFrame, path) -> None:
     df.to_csv(path, sep=";", index=False, encoding="utf-8")
+
+
+def _output(**values):
+    """Sorties d'étape GitHub Actions (si on tourne dans Actions)."""
+    import os
+    if path := os.environ.get("GITHUB_OUTPUT"):
+        with open(path, "a", encoding="utf-8") as f:
+            f.writelines(f"{k}={v}\n" for k, v in values.items())
+
+
+def main(argv=None) -> None:
+    """python -m src.pipeline.ingest : ajoute un CSV de nouvelles questions à data/raw/.
+
+    Utilisé par le workflow GitHub ingest.yml (et équivalent au DAG stackoverflow_ingest).
+    Rien n'est écrit s'il y a moins de --min-rows nouvelles questions.
+    """
+    import argparse
+    import os
+    from datetime import timedelta
+
+    from src.data import SOURCES_DIR, TAGS_PATH, load_tags, normalize_title, read_source, source_files
+    p = argparse.ArgumentParser(description=main.__doc__.splitlines()[0])
+    p.add_argument("--min-rows", type=int, default=200)
+    p.add_argument("--max-pages", type=int, default=3)
+    p.add_argument("--sources-dir", type=Path, default=SOURCES_DIR)
+    args = p.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    files = source_files(args.sources_dir)
+    end = datetime.now(timezone.utc)
+    start = last_ingested(files) or end - timedelta(days=28)
+    tags = load_tags(TAGS_PATH)
+    questions = fetch_questions(tags, start, end, key=os.environ.get("STACKEXCHANGE_KEY", ""),
+                                max_pages=args.max_pages)
+    known = set()
+    for f in files:
+        known.update(normalize_title(read_source(f)["title"]))
+    df = to_frame(questions, tags, known)
+
+    print(f"## Ingestion du {start:%d/%m/%Y} au {end:%d/%m/%Y}\n")
+    print(f"{len(questions)} questions récupérées via l'API Stack Exchange, "
+          f"**{len(df)}** retenues (tag principal suivi, titre nouveau).\n")
+    if len(df) < args.min_rows:
+        print(f"Moins de {args.min_rows} : rien n'est ajouté, la fenêtre s'élargira au prochain run.")
+        _output(csv="", kept=len(df))
+        return
+    path = args.sources_dir / file_name(end)
+    write_csv(df, path)
+    print("| Tag | Questions |\n|---|---:|")
+    print("\n".join(f"| `{t}` | {n} |" for t, n in df["tag1"].value_counts().items()))
+    print(f"\nFichier ajouté : `{path.name}`")
+    _output(csv=path.as_posix(), kept=len(df), start=f"{start:%Y-%m-%d}", end=f"{end:%Y-%m-%d}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,95 @@
+# Ingestion hebdomadaire : nouvelles questions StackOverflow → PR de données.
+#
+# 1. récupère via l'API Stack Exchange les questions des 20 tags suivis créées depuis le
+#    dernier fichier ingéré (src/pipeline/ingest.py) ; moins de min_rows nouvelles
+#    questions → rien n'est fait, la fenêtre s'élargit la semaine suivante ;
+# 2. valide les données, entraîne un baseline candidat et le compare à la production ;
+# 3. ouvre une PR « data/ingest-… » avec le CSV et les deux rapports, et lance la CI sur sa
+#    branche (une PR ouverte avec GITHUB_TOKEN ne la déclenche pas d'elle-même).
+# Une fois la PR fusionnée, retrain.yml réentraîne le baseline et propose le nouveau modèle.
+#
+# Clé Stack Exchange conseillée (secret STACKEXCHANGE_KEY) : sans clé, le quota est de 300
+# requêtes par jour et par IP, partagé avec les autres utilisateurs des runners GitHub.
+name: Ingest
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"     # le lundi, 5 h UTC
+  workflow_dispatch:
+    inputs:
+      min_rows:
+        description: "Nouvelles questions à partir desquelles on ouvre une PR"
+        default: "200"
+      max_pages:
+        description: "Pages de 100 questions par tag"
+        default: "3"
+
+concurrency:
+  group: ingest
+  cancel-in-progress: false
+
+permissions:
+  contents: write        # pousser la branche de données
+  pull-requests: write   # ouvrir la PR
+  actions: write         # lancer la CI sur cette branche
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MIN_ROWS: ${{ inputs.min_rows || '200' }}
+      MAX_PAGES: ${{ inputs.max_pages || '3' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-*.lock
+      - run: "pip install --require-hashes --only-binary :all: -r requirements-dev.lock"
+
+      - name: Récupérer les nouvelles questions
+        id: fetch
+        shell: bash
+        env:
+          STACKEXCHANGE_KEY: ${{ secrets.STACKEXCHANGE_KEY }}
+        run: python -m src.pipeline.ingest --min-rows "$MIN_ROWS" --max-pages "$MAX_PAGES" | tee fetch.md
+
+      - name: Valider et comparer un candidat à la production
+        if: steps.fetch.outputs.csv != ''
+        shell: bash
+        run: |
+          python -m src.validate_data | tee validate.md
+          python -m src.train_baseline --out candidate
+          # code 1 = le candidat régresse : la PR est ouverte quand même, le rapport le signale.
+          python -m src.evaluate --candidate candidate --production models | tee evaluate.md || true
+
+      - name: Ouvrir la PR de données
+        if: steps.fetch.outputs.csv != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CSV: ${{ steps.fetch.outputs.csv }}
+          START: ${{ steps.fetch.outputs.start }}
+          END: ${{ steps.fetch.outputs.end }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          branch="data/ingest-$END"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add "$CSV"
+          git commit -m "Add StackOverflow questions from $START to $END"
+          git push origin "$branch"
+          gh workflow run ci.yml --ref "$branch"
+          { cat fetch.md; echo; cat validate.md; echo; cat evaluate.md; echo
+            echo "Proposé par le workflow Ingest : $RUN_URL. La CI est lancée sur cette branche ;"
+            echo "après fusion, retrain.yml réentraîne le modèle et propose une PR."
+          } > pr_body.md
+          gh pr create --base main --head "$branch" \
+            --title "Ajout des questions StackOverflow du $START au $END" --body-file pr_body.md
+
+      - name: Résumé
+        if: always()
+        shell: bash
+        run: cat fetch.md validate.md evaluate.md 2>/dev/null >> "$GITHUB_STEP_SUMMARY" || true

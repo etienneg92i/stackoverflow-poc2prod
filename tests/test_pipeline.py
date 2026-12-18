@@ -53,7 +53,7 @@ def test_fetch_questions_dedups_and_unescapes():
                                  sleep=slept.append)
     assert [q["question_id"] for q in out] == [1, 2]
     assert out[0]["title"] == 'Can\'t parse "JSON"'
-    assert slept == [3]                      # backoff demandé par l'API respecté
+    assert slept == [3, ingest.PAUSE]        # backoff de l'API respecté, sinon une pause
     assert calls[0]["fromdate"] == str(int(START.timestamp()))
     assert calls[0]["todate"] == str(int(END.timestamp()) - 1)   # fenêtre [début, fin)
     assert "key" not in calls[0]

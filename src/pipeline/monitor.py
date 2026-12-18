@@ -85,3 +85,39 @@ def check_deployed_metrics(api_url: str, github_repo: str, ref: str = "main",
         raise CheckFailed("le modèle déployé n'est pas celui de main :\n" + "\n".join(stale))
     log.info("modèles déployés à jour avec %s", ref)
     return {m: deployed[m]["accuracy"] for m in METRICS_FILES}
+
+
+def main() -> None:
+    """python -m src.pipeline.monitor : les trois contrôles, rapport markdown, code 1 si échec.
+
+    Utilisé par le workflow GitHub monitor.yml (et équivalent au DAG stackoverflow_monitor).
+    """
+    import sys
+
+    from src.pipeline.config import settings
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    s = settings()
+    checks = [("API en ligne (/health)", lambda: check_health(s.api_url)),
+              ("Prédictions correctes", lambda: check_predictions(s.api_url)),
+              ("Modèles déployés = main",
+               lambda: check_deployed_metrics(s.api_url, s.github_repo, s.repo_ref))]
+    rows, failed = [], False
+    for i, (name, check) in enumerate(checks):
+        for attempt in range(3 if i == 0 else 1):   # /health : l'API peut sortir de veille
+            try:
+                rows.append(f"| {name} | ✅ | `{check()}` |")
+                break
+            except (CheckFailed, httpx.HTTPError) as e:
+                if attempt == 2 or i > 0:
+                    failed = True
+                    rows.append(f"| {name} | ❌ | {str(e).replace(chr(10), '<br>')} |")
+                else:
+                    time.sleep(30)
+    print(f"## Surveillance de {s.api_url}\n\n| Contrôle | | Détail |\n|---|---|---|")
+    print("\n".join(rows))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
