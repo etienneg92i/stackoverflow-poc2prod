@@ -230,12 +230,18 @@ def _finish(chart):
             .configure(locale=LOCALE))
 
 
+N_TEST_TITLE = "Titres de test"
+MODEL_TITLE = "Modèle"
+MODEL_FIELD = "model_name:N"
+ACC_FIELD = "accuracy:Q"
+
+
 def grouped_bars(df, cat_order):
     """Accuracy par source et par modèle : barres groupées, valeur au bout, légende en haut."""
     present = set(df["model"])
     models_order = [m for m in MODEL_COLORS if m in present] + sorted(present - set(MODEL_COLORS))
     names = [short_of(m) for m in models_order]
-    color = alt.Color("model_name:N", title=None,
+    color = alt.Color(MODEL_FIELD, title=None,
                       scale=alt.Scale(domain=names, range=[color_of(m) for m in models_order]),
                       legend=alt.Legend(orient="top", labelFontSize=12, symbolType="square"))
     base = alt.Chart(df).encode(
@@ -243,16 +249,16 @@ def grouped_bars(df, cat_order):
                 axis=alt.Axis(ticks=False, domain=False, labelFontSize=13, labelPadding=10,
                               labelLimit=0, labelColor="#3f3f46", minExtent=140)),
         # paddingInner : un filet de fond entre les barres de deux modèles voisines
-        yOffset=alt.YOffset("model_name:N", sort=names, scale=alt.Scale(paddingInner=0.12)),
-        x=alt.X("accuracy:Q", axis=None, scale=alt.Scale(domain=[0, 1.12])),
+        yOffset=alt.YOffset(MODEL_FIELD, sort=names, scale=alt.Scale(paddingInner=0.12)),
+        x=alt.X(ACC_FIELD, axis=None, scale=alt.Scale(domain=[0, 1.12])),
         tooltip=[alt.Tooltip("source_label:N", title="Source"),
-                 alt.Tooltip("model_name:N", title="Modèle"),
-                 alt.Tooltip("accuracy:Q", title="Accuracy", format=".1%"),
+                 alt.Tooltip(MODEL_FIELD, title=MODEL_TITLE),
+                 alt.Tooltip(ACC_FIELD, title="Accuracy", format=".1%"),
                  alt.Tooltip("f1_macro:Q", title="F1 macro", format=".1%"),
-                 alt.Tooltip("n:Q", title="Titres de test")])
+                 alt.Tooltip("n:Q", title=N_TEST_TITLE)])
     bars = base.mark_bar(cornerRadiusEnd=4).encode(color=color)
     labels = base.mark_text(align="left", dx=6, fontSize=12, fontWeight=600,
-                            color="#52525b").encode(text=alt.Text("accuracy:Q", format=".0%"))
+                            color="#52525b").encode(text=alt.Text(ACC_FIELD, format=".0%"))
     height = df["source_label"].nunique() * (20 * len(models_order) + 16)
     return _finish((bars + labels).properties(height=height))
 
@@ -400,7 +406,7 @@ with tab_single:
         st.pills("Ou essayez un exemple", EXAMPLES, key="example", on_change=_use_example)
         c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
         with c1:
-            mode = st.segmented_control("Modèle", choices, default=choices[0],
+            mode = st.segmented_control(MODEL_TITLE, choices, default=choices[0],
                                         format_func=label_of.get, key="mode")
         with c2:
             top_k = st.slider("Tags affichés", 1, 10, 5)
@@ -469,7 +475,7 @@ with tab_batch:
         c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
         with c1:
             batch_model = st.segmented_control(
-                "Modèle", available, key="batch_model", format_func=short_of,
+                MODEL_TITLE, available, key="batch_model", format_func=short_of,
                 default="bert" if "bert" in available else available[0]) or available[0]
         with c2:
             go = st.button(f"Classer {len(titles)} titre{'s' if len(titles) > 1 else ''}",
@@ -568,13 +574,13 @@ with tab_models:
             order = [source_label(x) for x in dict.fromkeys(by_source["source"])]
             st.altair_chart(grouped_bars(by_source, order), width="stretch")
             with st.expander("Voir le tableau"):
-                table = by_source.pivot_table(index="source_label", columns="model_name",
-                                              values="accuracy", sort=False)
-                table.insert(0, "Titres de test",
-                             by_source.groupby("source_label", sort=False)["n"].max())
+                table = (by_source.pivot(index="source_label", columns="model_name",
+                                         values="accuracy")
+                         .reindex(index=order, columns=list(dict.fromkeys(by_source["model_name"]))))
+                table.insert(0, N_TEST_TITLE, by_source.groupby("source_label")["n"].max())
                 st.dataframe(table.rename_axis("Source"), width="stretch", column_config={
                     c: st.column_config.NumberColumn(c, format="percent")
-                    for c in table.columns if c != "Titres de test"})
+                    for c in table.columns if c != N_TEST_TITLE})
 
 # --- Données
 with tab_data:
