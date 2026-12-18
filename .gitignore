@@ -18,3 +18,6 @@ models/girard_etienne_bert_onnx/*.onnx
 
 # Candidat produit par python -m src.train_baseline --out candidate
 candidate/
+
+# Secrets d'Airflow en local (voir airflow/.env.example)
+airflow/.env

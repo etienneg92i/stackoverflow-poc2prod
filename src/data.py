@@ -15,6 +15,7 @@ Ajouter des données = déposer un nouveau CSV dans `data/raw/`.
   un fichier ne modifie jamais le jeu de test des fichiers déjà présents. Les métriques
   restent comparables d'un entraînement à l'autre.
 """
+import hashlib
 import json
 from pathlib import Path
 
@@ -77,6 +78,19 @@ def source_files(sources_dir=SOURCES_DIR) -> list[Path]:
     return sorted(Path(sources_dir).glob("*.csv"))
 
 
+def fingerprint(sources_dir=SOURCES_DIR, tags_path=TAGS_PATH) -> str:
+    """Empreinte des données d'entraînement (CSV sources + tags suivis).
+
+    Enregistrée dans les métriques de chaque modèle entraîné : l'orchestrateur ne réentraîne
+    que si elle a changé. Les fins de ligne sont normalisées (même empreinte sous Windows).
+    """
+    h = hashlib.sha256()
+    for path in [*source_files(sources_dir), Path(tags_path)]:
+        h.update(path.name.encode() + b"\0")
+        h.update(path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    return h.hexdigest()[:16]
+
+
 def normalize_title(s: pd.Series) -> pd.Series:
     return s.str.casefold().str.replace(r"\s+", " ", regex=True).str.strip()
 
@@ -104,16 +118,23 @@ def load_dataset(sources_dir=SOURCES_DIR, tags_path=TAGS_PATH) -> pd.DataFrame:
 def split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(train, test) : split 80/20 stratifié fait indépendamment pour chaque source.
 
-    Les tags trop rares dans une source (moins de 2 exemples) vont entièrement en train.
+    Les tags trop rares dans une source (moins de 2 exemples) vont entièrement en train. Une
+    source trop petite pour un split stratifié (moins d'exemples de test que de tags) est
+    découpée sans stratification.
     """
+    import math
+
     from sklearn.model_selection import train_test_split
 
     trains, tests = [], []
     for _, part in df.groupby("source", sort=True):
         counts = part["tag"].value_counts()
         rare = part["tag"].isin(counts[counts < 2].index)
-        train, test = train_test_split(part[~rare], test_size=TEST_SIZE, random_state=SEED,
-                                       stratify=part.loc[~rare, "tag"])
+        kept = part[~rare]
+        n_test, n_tags = math.ceil(len(kept) * TEST_SIZE), kept["tag"].nunique()
+        stratify = kept["tag"] if min(n_test, len(kept) - n_test) >= n_tags else None
+        train, test = train_test_split(kept, test_size=TEST_SIZE, random_state=SEED,
+                                       stratify=stratify)
         trains += [train, part[rare]]
         tests.append(test)
     return pd.concat(trains), pd.concat(tests)

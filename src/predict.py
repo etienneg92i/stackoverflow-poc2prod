@@ -37,16 +37,23 @@ def _bert():
 @lru_cache
 def _bert_onnx():
     """BERT exporté en ONNX int8 (src/export_onnx.py) : onnxruntime + tokenizers, sans torch."""
+    return load_onnx(MODELS_DIR / "girard_etienne_bert_onnx")
+
+
+def load_onnx(path, threads: int = 1):
+    """(tokenizer, session, labels) d'un dossier produit par src/export_onnx.py.
+
+    `threads=1` pour le service (petites instances), 0 = tous les cœurs (évaluation hors ligne).
+    """
     import json
 
     import onnxruntime as ort
     from tokenizers import Tokenizer
-    path = MODELS_DIR / "girard_etienne_bert_onnx"
     tok = Tokenizer.from_file(str(path / "tokenizer.json"))
     tok.enable_truncation(max_length=48)
     tok.enable_padding(pad_id=0, pad_token="[PAD]")
     opts = ort.SessionOptions()
-    opts.intra_op_num_threads = 1      # petites instances (1 vCPU partagé)
+    opts.intra_op_num_threads = threads  # 1 : petites instances (1 vCPU partagé)
     opts.enable_cpu_mem_arena = False  # libère la mémoire après chaque requête (512 Mo sur Render)
     sess = ort.InferenceSession(str(path / "model.int8.onnx"), opts,
                                 providers=["CPUExecutionProvider"])
@@ -73,8 +80,9 @@ def _bert_probas(titles: list[str]):
     return _bert_onnx_probas(titles)
 
 
-def _bert_onnx_probas(titles: list[str]):
-    tok, sess, labels = _bert_onnx()
+def _bert_onnx_probas(titles: list[str], model=None):
+    """Probabilités du BERT ONNX servi, ou de `model` = load_onnx(dossier) s'il est donné."""
+    tok, sess, labels = model or _bert_onnx()
     probs = []
     for i in range(0, len(titles), 32):
         enc = tok.encode_batch(titles[i:i + 32])

@@ -1,0 +1,9 @@
+# Environnement d'Airflow (CI airflow.yml, airflow/Dockerfile) : Airflow et ce dont les DAG et
+# src/pipeline ont besoin, aux versions des contraintes officielles d'Airflow :
+#   uv pip compile requirements-airflow.txt --universal --generate-hashes --python-version 3.13 \
+#     -c https://raw.githubusercontent.com/apache/airflow/constraints-3.4.1/constraints-3.13.txt \
+#     -o requirements-airflow.lock
+# Les étapes ML tournent dans un autre environnement (requirements-ml.txt).
+apache-airflow==3.4.1
+pandas
+pytest
