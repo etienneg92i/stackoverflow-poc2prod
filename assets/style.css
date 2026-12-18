@@ -138,3 +138,8 @@ button[data-baseweb="tab"] p { font-size: .95rem; font-weight: 600; }
   .hero .title { font-size: 1.8rem; }
   .kpis { grid-template-columns: 1fr 1fr; }
 }
+
+/* Texte d'introduction des onglets */
+.lead { color: #52525b; max-width: 760px; }
+/* Données vues à l'entraînement, sous les scores d'un modèle */
+.model-card .seen { margin: .75rem 0 .35rem; font-size: .8rem; color: var(--muted); }

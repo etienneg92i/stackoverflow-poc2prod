@@ -53,6 +53,7 @@ def main():
     metrics["best_params"] = search.best_params_
     metrics["data"] = {"n_train": len(train), "n_test": len(test),
                        "sources": df.groupby("source").size().to_dict(),
+                       "by_tag": train["tag"].value_counts().to_dict(),
                        "fingerprint": fingerprint()}
     print(json.dumps({k: metrics[k] for k in ("accuracy", "f1_macro", "f1_weighted")}))
 

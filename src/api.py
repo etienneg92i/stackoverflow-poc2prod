@@ -89,6 +89,8 @@ class ModelInfo(BaseModel):
     accuracy: float | None
     f1_macro: float | None
     f1_weighted: float | None
+    by_source: dict[str, dict] | None = None
+    data: dict | None = None
 
 
 def _check_model(model: str):

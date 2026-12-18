@@ -91,6 +91,21 @@ def fingerprint(sources_dir=SOURCES_DIR, tags_path=TAGS_PATH) -> str:
     return h.hexdigest()[:16]
 
 
+def source_label(source: str) -> str:
+    """Nom lisible d'une source (nom de fichier sans extension) pour l'app et les rapports.
+
+    Les fichiers d'ingestion hebdomadaire (src/pipeline/ingest.py) sont datés.
+    """
+    import re
+    if m := re.fullmatch(r"stackoverflow_questions_(\d{4})_(\d{2})_(\d{2})", source):
+        return f"Ingestion du {m[3]}/{m[2]}/{m[1]}"
+    if m := re.fullmatch(r"stackoverflow_questions_(\d{4})", source):
+        return f"Questions {m[1]}"
+    if source == "stackoverflow_posts":
+        return "Posts 2009"
+    return source
+
+
 def normalize_title(s: pd.Series) -> pd.Series:
     return s.str.casefold().str.replace(r"\s+", " ", regex=True).str.strip()
 

@@ -15,6 +15,8 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+from src.data import source_label
+
 API_URL = os.environ.get("API_URL", "").strip().rstrip("/")
 WAKE_TIMEOUT = 75          # s : sur le plan gratuit de Render, l'API met ~30-60 s à sortir de veille
 RETRY_AFTER = 30           # s : en mode secours, on retente l'API au plus toutes les 30 s
@@ -23,6 +25,16 @@ API_CHUNK = 100            # limite de l'API par requête
 LOW_CONFIDENCE = 0.40
 MODEL_COLORS = {"baseline": "#257de0", "bert": "#f47230"}   # palette validée (CVD-safe)
 SHORT_NAMES = {"baseline": "TF-IDF", "bert": "BERT"}
+DATA_COLOR = "#666666"     # volumes de données : encre secondaire, pas la couleur d'un modèle
+RARE_TAG = 30              # en dessous, un tag a peu d'exemples d'entraînement
+
+
+def color_of(model_id: str) -> str:
+    return MODEL_COLORS.get(model_id, DATA_COLOR)
+
+
+def short_of(model_id: str) -> str:
+    return SHORT_NAMES.get(model_id, model_id)
 CSS = Path(__file__).parent / "assets" / "style.css"
 REPO_URL = "https://github.com/etienneg92i/stackoverflow-poc2prod"
 EXAMPLES = [
@@ -186,30 +198,63 @@ def fr_pct(value, decimals=0) -> str:
     return f"{value * 100:.{decimals}f}".replace(".", ",") + " %"
 
 
-def hbar_chart(df, value, value_title, color, fmt, x_max):
-    """Barres horizontales triées, valeur écrite au bout de chaque barre (pas d'axe X)."""
-    order = df.sort_values(value, ascending=False)["tag"].tolist()
+def hbar_chart(df, value, value_title, color, fmt, x_max, cat="tag", cat_title="Tag",
+               sort=True):
+    """Barres horizontales (triées si `sort`), valeur écrite au bout de chaque barre."""
+    order = (df.sort_values(value, ascending=False) if sort else df)[cat].tolist()
     df = df.assign(track=x_max / 1.12)   # piste grise = valeur maximale possible
     base = alt.Chart(df).encode(
-        y=alt.Y("tag:N", sort=order, title=None, scale=alt.Scale(paddingInner=0.4),
+        y=alt.Y(f"{cat}:N", sort=order, title=None, scale=alt.Scale(paddingInner=0.4),
                 axis=alt.Axis(ticks=False, domain=False, labelFontSize=13, labelPadding=10,
                               labelOverlap=False, labelLimit=0, labelColor="#3f3f46",
                               minExtent=96)),   # largeur réservée : la police peut charger après
         x=alt.X(f"{value}:Q", axis=None, scale=alt.Scale(domain=[0, x_max])),
-        tooltip=[alt.Tooltip("tag:N", title="Tag"),
+        tooltip=[alt.Tooltip(f"{cat}:N", title=cat_title),
                  alt.Tooltip(f"{value}:Q", title=value_title, format=fmt)],
     )
     track = alt.Chart(df).mark_bar(color="#f1f1f4", cornerRadius=4).encode(
-        y=alt.Y("tag:N", sort=order),
+        y=alt.Y(f"{cat}:N", sort=order),
         x=alt.X("track:Q", axis=None, scale=alt.Scale(domain=[0, x_max])))
     bars = base.mark_bar(color=color, cornerRadiusEnd=4)
     labels = base.mark_text(align="left", dx=6, fontSize=12, fontWeight=600,
                             color="#52525b").encode(text=alt.Text(f"{value}:Q", format=fmt))
-    return ((track + bars + labels).properties(height=30 * len(df) + 6, background="transparent")
-            .configure_view(stroke=None)
-            .configure(locale={"number": {"decimal": ",", "thousands": " ",
-                                          "grouping": [3], "currency": ["", " €"],
-                                          "percent": " %"}}))
+    return _finish((track + bars + labels).properties(height=30 * len(df) + 6))
+
+
+LOCALE = {"number": {"decimal": ",", "thousands": " ", "grouping": [3],
+                     "currency": ["", " €"], "percent": " %"}}
+
+
+def _finish(chart):
+    return (chart.properties(background="transparent").configure_view(stroke=None)
+            .configure(locale=LOCALE))
+
+
+def grouped_bars(df, cat_order):
+    """Accuracy par source et par modèle : barres groupées, valeur au bout, légende en haut."""
+    present = set(df["model"])
+    models_order = [m for m in MODEL_COLORS if m in present] + sorted(present - set(MODEL_COLORS))
+    names = [short_of(m) for m in models_order]
+    color = alt.Color("model_name:N", title=None,
+                      scale=alt.Scale(domain=names, range=[color_of(m) for m in models_order]),
+                      legend=alt.Legend(orient="top", labelFontSize=12, symbolType="square"))
+    base = alt.Chart(df).encode(
+        y=alt.Y("source_label:N", sort=cat_order, title=None,
+                axis=alt.Axis(ticks=False, domain=False, labelFontSize=13, labelPadding=10,
+                              labelLimit=0, labelColor="#3f3f46", minExtent=140)),
+        # paddingInner : un filet de fond entre les barres de deux modèles voisines
+        yOffset=alt.YOffset("model_name:N", sort=names, scale=alt.Scale(paddingInner=0.12)),
+        x=alt.X("accuracy:Q", axis=None, scale=alt.Scale(domain=[0, 1.12])),
+        tooltip=[alt.Tooltip("source_label:N", title="Source"),
+                 alt.Tooltip("model_name:N", title="Modèle"),
+                 alt.Tooltip("accuracy:Q", title="Accuracy", format=".1%"),
+                 alt.Tooltip("f1_macro:Q", title="F1 macro", format=".1%"),
+                 alt.Tooltip("n:Q", title="Titres de test")])
+    bars = base.mark_bar(cornerRadiusEnd=4).encode(color=color)
+    labels = base.mark_text(align="left", dx=6, fontSize=12, fontWeight=600,
+                            color="#52525b").encode(text=alt.Text("accuracy:Q", format=".0%"))
+    height = df["source_label"].nunique() * (20 * len(models_order) + 16)
+    return _finish((bars + labels).properties(height=height))
 
 
 def ring(prob: float, color: str) -> str:
@@ -223,7 +268,7 @@ def ring(prob: float, color: str) -> str:
 
 def show_result(preds, model_id, info):
     tag, prob = preds[0]
-    color = MODEL_COLORS[model_id]
+    color = color_of(model_id)
     with st.container(key=f"card-res-{model_id}"):
         raw(f"""
             <div class="res-head">
@@ -292,13 +337,27 @@ with st.sidebar:
     st.write("")
     st.markdown("**Modèles servis**")
     for m in available:
-        raw(f'<div class="side-model"><span class="dot" style="background:{MODEL_COLORS[m]}">'
-            f'</span><b>{SHORT_NAMES[m]}</b><span class="chip">{esc(models[m]["kind"])}</span></div>')
+        raw(f'<div class="side-model"><span class="dot" style="background:{color_of(m)}">'
+            f'</span><b>{esc(short_of(m))}</b><span class="chip">{esc(models[m]["kind"])}</span></div>')
     st.write("")
     if backend.mode == "api":
         st.link_button("Documentation de l'API", f"{backend.url}/docs",
                        icon=":material/api:", width="stretch")
     st.link_button("Code source", REPO_URL, icon=":material/code:", width="stretch")
+
+# --- Données (d'après les métriques du baseline, réentraîné à chaque ajout de données)
+DATA = (models.get("baseline") or {}).get("data") or {}
+SOURCES = DATA.get("sources") or {}          # questions retenues par fichier, ordre d'ajout
+try:
+    TAGS = fetch_tags(backend, BACKEND_KEY)
+except BackendError:
+    TAGS = sorted(DATA.get("by_tag") or {})
+n_train = DATA.get("n_train")
+
+
+def fr_int(n) -> str:
+    return f"{n:,}".replace(",", " ") if isinstance(n, int) else "–"
+
 
 # --- En-tête
 best = max((m for m in models.values() if m["accuracy"]), key=lambda m: m["accuracy"],
@@ -310,21 +369,22 @@ raw(f"""
     Classification de questions</span>
   <div class="title">StackOverflow <span>Tag Predictor</span></div>
   <p>Collez le titre d'une question : le modèle devine son tag principal parmi les
-     20 plus fréquents de StackOverflow, avec la probabilité de chaque tag.</p>
+     {len(TAGS) or 20} tags StackOverflow suivis, avec la probabilité de chaque tag.</p>
   <div class="stats">
-    <div class="stat"><b>20</b><small>tags reconnus</small></div>
+    <div class="stat"><b>{len(TAGS) or "–"}</b><small>tags reconnus</small></div>
     <div class="stat"><b>{len(available)}</b><small>modèle{'s' if len(available) > 1 else ''} en ligne</small></div>
-    <div class="stat"><b>~3 300</b><small>questions d'entraînement</small></div>
+    <div class="stat"><b>{fr_int(n_train)}</b><small>questions d'entraînement</small></div>
+    <div class="stat"><b>{len(SOURCES) or "–"}</b><small>source{'s' if len(SOURCES) > 1 else ''} de données</small></div>
     <div class="stat"><b>{best_acc}</b><small>meilleure accuracy</small></div>
   </div>
 </div>""")
 
-tab_single, tab_batch, tab_models = st.tabs([
+tab_single, tab_batch, tab_models, tab_data = st.tabs([
     ":material/search: Prédire", ":material/table_rows: Plusieurs titres",
-    ":material/insights: Modèles"])
+    ":material/insights: Modèles", ":material/database: Données"])
 
 choices = (["compare"] if len(available) > 1 else []) + available
-label_of = {"compare": "Comparer les deux", **SHORT_NAMES}
+label_of = {"compare": "Comparer les modèles", **{m: short_of(m) for m in available}}
 
 # --- Un titre
 with tab_single:
@@ -409,7 +469,7 @@ with tab_batch:
         c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
         with c1:
             batch_model = st.segmented_control(
-                "Modèle", available, key="batch_model", format_func=SHORT_NAMES.get,
+                "Modèle", available, key="batch_model", format_func=short_of,
                 default="bert" if "bert" in available else available[0]) or available[0]
         with c2:
             go = st.button(f"Classer {len(titles)} titre{'s' if len(titles) > 1 else ''}",
@@ -451,23 +511,42 @@ with tab_batch:
             })
             counts = df["tag"].value_counts().rename_axis("tag").reset_index(name="titres")
             raw('<p class="card-title" style="margin-top:.8rem">Répartition des tags prédits</p>')
-            st.altair_chart(hbar_chart(counts, "titres", "Titres", MODEL_COLORS[used], "d",
+            st.altair_chart(hbar_chart(counts, "titres", "Titres", color_of(used), "d",
                                        counts["titres"].max() * 1.12), width="stretch")
 
 # --- Modèles
+def trained_on(m: dict) -> str:
+    """Sources vues à l'entraînement (BERT n'est pas réentraîné à chaque ajout de données)."""
+    data = m.get("data") or {}
+    sources = data.get("train_sources") or list(data.get("sources") or {})
+    return ", ".join(source_label(x) for x in sources)
+
+
+def per_source_frame() -> pd.DataFrame:
+    rows = [{"model": mid, "model_name": short_of(mid), "source": src,
+             "source_label": source_label(src), "accuracy": sc["accuracy"],
+             "f1_macro": sc.get("f1_macro"), "n": sc.get("n")}
+            for mid, m in models.items() for src, sc in (m.get("by_source") or {}).items()]
+    return pd.DataFrame(rows)
+
+
 with tab_models:
-    raw("""<p style="color:#52525b;max-width:760px">Entraînés sur les questions StackOverflow
-           de <code>data/raw/</code> : on garde le tag principal de chaque question parmi
-           <b>20 tags suivis</b>, split train/test 80/20 stratifié par fichier source.
-           Scores mesurés sur le jeu de test.</p>""")
+    raw("""<p class="lead">Chaque modèle est évalué sur le même jeu de test : 20 % de chaque
+           source de données, mis de côté avant l'entraînement. Un nouveau modèle n'est mis en
+           ligne que s'il ne fait pas moins bien que le précédent.</p>""")
     cols = st.columns(len(models))
     for col, m in zip(cols, models.values()):
         with col, st.container(key=f"card-model-{m['id']}"):
             pct = lambda v: fr_pct(v, 1)  # noqa: E731
-            dispo = ('<span class="chip on">En ligne</span>' if m["available"]
-                     else '<span class="chip off">Non déployé</span>')
+            if m["available"]:
+                dispo = '<span class="chip on">En ligne</span>'
+            elif backend.mode == "local" and API_URL:
+                dispo = '<span class="chip off">Indisponible en mode secours</span>'
+            else:
+                dispo = '<span class="chip off">Non déployé</span>'
+            seen = trained_on(m)
             raw(f"""
-                <div class="model-card" style="--c:{MODEL_COLORS.get(m['id'], '#999')}">
+                <div class="model-card" style="--c:{color_of(m['id'])}">
                   <h4>{esc(m['name'])}</h4>
                   <div class="sub"><span class="chip">{esc(m['kind'])}</span>{dispo}</div>
                   <div class="kpis">
@@ -475,18 +554,75 @@ with tab_models:
                     <div class="kpi"><b>{pct(m['f1_macro'])}</b><small>F1 macro</small></div>
                     <div class="kpi"><b>{pct(m['f1_weighted'])}</b><small>F1 pondéré</small></div>
                   </div>
+                  {f'<div class="seen">Entraîné sur : {esc(seen)}</div>' if seen else ''}
                 </div>""")
     st.caption("Accuracy : part des titres bien classés. F1 macro : moyenne du F1 de chaque tag, "
                "chaque tag ayant le même poids, il pénalise un modèle qui néglige les tags rares.")
 
+    by_source = per_source_frame()
+    if not by_source.empty:
+        with st.container(key="card-by-source"):
+            raw('<p class="card-title">Accuracy par source de données</p>')
+            st.caption("Chaque source a son propre jeu de test : on voit si un modèle généralise "
+                       "aux questions récentes, ou s'il oublie les anciennes après un ajout.")
+            order = [source_label(x) for x in dict.fromkeys(by_source["source"])]
+            st.altair_chart(grouped_bars(by_source, order), width="stretch")
+            with st.expander("Voir le tableau"):
+                table = by_source.pivot_table(index="source_label", columns="model_name",
+                                              values="accuracy", sort=False)
+                table.insert(0, "Titres de test",
+                             by_source.groupby("source_label", sort=False)["n"].max())
+                st.dataframe(table.rename_axis("Source"), width="stretch", column_config={
+                    c: st.column_config.NumberColumn(c, format="percent")
+                    for c in table.columns if c != "Titres de test"})
+
+# --- Données
+with tab_data:
+    raw("""<p class="lead">Les données grandissent toutes seules : chaque lundi, le workflow
+           d'ingestion récupère les nouvelles questions StackOverflow et propose une PR. Après
+           sa fusion, le modèle est réentraîné et cet onglet se met à jour.</p>""")
+    if not SOURCES:
+        st.info("Les métriques du modèle ne décrivent pas encore ses données d'entraînement.")
+    else:
+        n_test = DATA.get("n_test")
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Questions", fr_int(sum(SOURCES.values())))
+        k2.metric("Entraînement", fr_int(n_train))
+        k3.metric("Test", fr_int(n_test))
+        k4.metric("Sources", len(SOURCES))
+
+        src_df = pd.DataFrame({"source": list(SOURCES), "questions": list(SOURCES.values())})
+        src_df["source_label"] = src_df["source"].map(source_label)
+        src_df["part"] = src_df["questions"] / src_df["questions"].sum()
+        with st.container(key="card-sources"):
+            raw('<p class="card-title">Questions par source (dans l\'ordre d\'ajout)</p>')
+            st.altair_chart(hbar_chart(src_df, "questions", "Questions", DATA_COLOR, ",d",
+                                       src_df["questions"].max() * 1.15, cat="source_label",
+                                       cat_title="Source", sort=False), width="stretch")
+            st.dataframe(src_df[["source_label", "source", "questions", "part"]], hide_index=True,
+                         width="stretch", column_config={
+                             "source_label": "Source",
+                             "source": st.column_config.TextColumn("Fichier (data/raw/)"),
+                             "questions": st.column_config.NumberColumn("Questions", format="localized"),
+                             "part": st.column_config.NumberColumn("Part", format="percent")})
+
+        by_tag = DATA.get("by_tag") or {}
+        if by_tag:
+            tag_df = pd.DataFrame({"tag": list(by_tag), "questions": list(by_tag.values())})
+            with st.container(key="card-tag-counts"):
+                raw('<p class="card-title">Questions d\'entraînement par tag</p>')
+                st.altair_chart(hbar_chart(tag_df, "questions", "Questions", DATA_COLOR, ",d",
+                                           tag_df["questions"].max() * 1.15), width="stretch")
+                rare = tag_df[tag_df["questions"] < RARE_TAG]["tag"].tolist()
+                if rare:
+                    st.caption(f"Moins de {RARE_TAG} exemples : {', '.join(rare)}. Ces tags sont "
+                               "les plus difficiles à apprendre ; l'ingestion en ajoute chaque semaine.")
+
     with st.container(key="card-tags"):
-        try:
-            tag_list = fetch_tags(backend, BACKEND_KEY)
-            raw(f'<p class="card-title">Les {len(tag_list)} tags reconnus</p>')
-            raw('<div class="tags">' + "".join(f"<span>{esc(t)}</span>" for t in tag_list)
-                + "</div>")
-        except BackendError as e:
-            st.caption(f"Liste des tags indisponible : {e}")
+        raw(f'<p class="card-title">Les {len(TAGS)} tags suivis</p>')
+        raw('<div class="tags">' + "".join(f"<span>{esc(t)}</span>" for t in TAGS) + "</div>")
+        st.caption("Liste figée dans data/tags.json : c'est le contrat de l'API et de la tête de "
+                   "BERT. Les questions dont le tag principal n'en fait pas partie sont ignorées.")
 
 raw(f"""<div class="foot">Projet <i>From PoC to Prod</i> · EPF 5A ·
         <a href="{REPO_URL}" target="_blank">GitHub</a></div>""")

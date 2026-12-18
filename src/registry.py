@@ -80,5 +80,7 @@ def models_info() -> list[dict]:
             "accuracy": m.get("accuracy"),
             "f1_macro": m.get("f1_macro"),
             "f1_weighted": m.get("f1_weighted"),
+            "by_source": m.get("by_source"),   # scores par fichier source du jeu de test
+            "data": m.get("data"),             # données d'entraînement (sources, tags…)
         })
     return out
