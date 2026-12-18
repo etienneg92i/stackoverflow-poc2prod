@@ -112,3 +112,15 @@ def test_promotion_gate():
     assert not ok
     assert "`old`" in text
     assert report(better, None, 0.01)[1]
+
+
+def test_split_handles_sources_too_small_to_stratify(tmp_path, tags_path):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    posts_csv(raw / "a.csv", n=60)
+    # 6 questions sur 3 tags (2 chacun) : 2 exemples de test < 3 tags, pas de stratification.
+    rows = "".join(f"Small question {i};{TAGS[i % 3]}\n" for i in range(6))
+    write(raw / "b_small.csv", "question;tag1\n" + rows)
+    train, test = split(load_dataset(raw, tags_path))
+    assert (test["source"] == "b_small").sum() == 2
+    assert (train["source"] == "b_small").sum() == 4

@@ -1,9 +1,11 @@
 """Exporte BERT en ONNX quantifié int8, pour le servir sans torch (RAM limitée, ex. Render).
 
     python -m src.export_onnx     # -> models/girard_etienne_bert_onnx/ et compare au BERT d'origine
+    python -m src.export_onnx --models-dir candidate   # exporte le BERT candidat de candidate/
 
 Demande torch, transformers et onnx (export) ; à l'exécution il suffit d'onnxruntime + tokenizers.
 """
+import argparse
 import json
 import shutil
 import tempfile
@@ -52,18 +54,25 @@ def export(src=SRC_DIR, out=ONNX_DIR):
 
 
 def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--models-dir", type=Path, default=MODELS_DIR,
+                   help="dossier qui contient girard_etienne_bert/ (sortie au même endroit)")
+    args = p.parse_args()
+
     import torch
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-    from src.data import load_dataset, split
-    from src.predict import _bert, _bert_onnx, _bert_onnx_probas
+    from src.data import fingerprint, load_dataset, split
+    from src.predict import _bert_onnx_probas, load_onnx
 
-    path = export()
+    src_dir, onnx_dir = args.models_dir / SRC_DIR.name, args.models_dir / ONNX_DIR.name
+    path = export(src_dir, onnx_dir)
     print(f"{path} : {path.stat().st_size / 1e6:.0f} Mo")
-    _bert_onnx.cache_clear()
 
     _, test = split(load_dataset())
     titles, y_test = test["title"].tolist(), test["tag"].to_numpy()
-    tok, model = _bert()
+    tok = AutoTokenizer.from_pretrained(src_dir)
+    model = AutoModelForSequenceClassification.from_pretrained(src_dir).eval()
     ref = []
     with torch.no_grad():
         for i in range(0, len(titles), 32):
@@ -73,7 +82,7 @@ def main():
     ref = np.vstack(ref)
     labels = np.array([model.config.id2label[i] for i in range(model.config.num_labels)])
 
-    q, q_labels = _bert_onnx_probas(titles)
+    q, q_labels = _bert_onnx_probas(titles, load_onnx(onnx_dir, threads=0))
     assert list(q_labels) == list(labels)
     from src.evaluate import evaluate
     y_pred = labels[q.argmax(1)].tolist()
@@ -81,8 +90,9 @@ def main():
     metrics.update({
         "model_name": "bert-base-uncased (ONNX, int8 dynamique)",
         "agreement_with_original": float((ref.argmax(1) == q.argmax(1)).mean()),
+        "data": {"fingerprint": fingerprint()},
     })
-    (MODELS_DIR / "bert_onnx_metrics.json").write_text(json.dumps(metrics, indent=2))
+    (args.models_dir / "bert_onnx_metrics.json").write_text(json.dumps(metrics, indent=2))
     print(f"accuracy BERT d'origine : {(labels[ref.argmax(1)] == y_test).mean():.4f}")
     print(f"accuracy ONNX int8      : {metrics['accuracy']:.4f}  (F1 macro {metrics['f1_macro']:.4f})")
     print(f"même tag prédit         : {metrics['agreement_with_original']:.2%}")

@@ -138,32 +138,46 @@ python -m src.train_baseline --out candidate        # entraîne un candidat sans
 python -m src.evaluate --candidate candidate --production models   # compare sur le même jeu de test
 ```
 
-Le workflow [retrain.yml](.github/workflows/retrain.yml) automatise ces étapes :
+Le cycle complet est orchestré par **Airflow** ([airflow/README.md](airflow/README.md)) :
 
-1. **PR qui modifie `data/`** : valide les données, entraîne un candidat, le compare au modèle
-   en production et poste le rapport (scores globaux et par source) en commentaire de la PR.
-2. **Fusion dans `main`** (ou lancement manuel) : mêmes étapes. Si le candidat ne régresse pas,
-   le workflow lance les tests avec ce modèle, puis ouvre une PR « Nouveau modèle baseline »
-   avec `models/` et lance la CI complète sur sa branche. Une PR ouverte avec `GITHUB_TOKEN`
-   ne déclenche pas la CI d'elle-même : GitHub affiche seulement un run vide en échec
-   (« workflow file issue »), qu'on peut ignorer. Les checks à suivre sont ceux de la CI
-   lancée par le workflow.
-3. **Fusion de cette PR** : la CI tourne, puis Render redéploie une fois les vérifications
-   passées.
+1. **`stackoverflow_ingest`** (chaque semaine) récupère les nouvelles questions des 20 tags
+   via l'API Stack Exchange et ouvre une PR de données. Ajouter un CSV à la main dans une PR
+   marche aussi.
+2. **PR qui modifie `data/`** : [retrain.yml](.github/workflows/retrain.yml) valide les
+   données, entraîne un candidat, le compare au modèle en production et poste le rapport
+   (scores globaux et par source) en commentaire de la PR.
+3. **Après la fusion**, **`stackoverflow_retrain`** (chaque jour, ne fait rien si les données
+   n'ont pas changé) réentraîne le baseline et BERT, compare chaque candidat au modèle en
+   production, puis ouvre une PR avec ceux qui ne régressent pas. Pour BERT, les poids ONNX
+   sont publiés dans une nouvelle release et la PR met à jour le Dockerfile.
+4. **Fusion de cette PR** : la CI tourne, puis Render redéploie une fois les vérifications
+   passées. **`stackoverflow_monitor`** vérifie chaque matin que l'API en ligne répond
+   correctement et sert bien les modèles de `main`.
+
+```bash
+docker compose -f airflow/docker-compose.yml up --build -d   # interface : http://localhost:8080
+```
 
 Critère de promotion : le candidat est rejeté s'il perd plus de 0,01 d'accuracy ou de F1
 macro au global, ou plus de 0,03 d'accuracy sur une source d'au moins 100 exemples de test.
 Le second critère empêche les nouvelles données de faire oublier les anciennes.
 
-BERT n'est pas réentraîné automatiquement (~1 h de CPU). Pour le réentraîner :
-`python -m src.train_bert`, puis `python -m src.export_onnx`, puis publier le `.onnx` dans une
-release.
+Sans Airflow, le lancement manuel de [retrain.yml](.github/workflows/retrain.yml)
+(*Run workflow*) entraîne le baseline et ouvre la PR du nouveau modèle. Il lance aussi la CI
+sur sa branche : une PR ouverte avec `GITHUB_TOKEN` ne la déclenche pas d'elle-même, et
+GitHub affiche seulement un run vide en échec (« workflow file issue »), qu'on peut ignorer.
+BERT à la main : `python -m src.train_bert`, `python -m src.export_onnx`, puis publier le
+`.onnx` dans une release et mettre à jour `ARG BERT_ONNX_URL` du Dockerfile.
 
 ### Intégration continue
 
 [.github/workflows/ci.yml](.github/workflows/ci.yml) lance à chaque push / PR :
 1. les tests `pytest` et la validation des données ;
 2. la construction de l'image Docker, puis un test de fumée (`/health`, une prédiction par modèle).
+
+[.github/workflows/airflow.yml](.github/workflows/airflow.yml), quand l'orchestration ou le
+code change : chargement des DAG, run réel de `stackoverflow_retrain` (baseline, sans
+publication) et construction de l'image Airflow.
 
 ### Mise en ligne (Render)
 

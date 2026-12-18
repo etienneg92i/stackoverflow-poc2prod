@@ -14,7 +14,7 @@ from sklearn.metrics import classification_report
 from sklearn.model_selection import GridSearchCV
 from sklearn.pipeline import FeatureUnion, Pipeline
 
-from src.data import MODELS_DIR, SEED, load_dataset, split
+from src.data import MODELS_DIR, SEED, fingerprint, load_dataset, split
 from src.evaluate import evaluate
 from src.portable import export as export_portable
 
@@ -52,7 +52,8 @@ def main():
     metrics = evaluate(model.predict, test)
     metrics["best_params"] = search.best_params_
     metrics["data"] = {"n_train": len(train), "n_test": len(test),
-                       "sources": df.groupby("source").size().to_dict()}
+                       "sources": df.groupby("source").size().to_dict(),
+                       "fingerprint": fingerprint()}
     print(json.dumps({k: metrics[k] for k in ("accuracy", "f1_macro", "f1_weighted")}))
 
     args.out.mkdir(parents=True, exist_ok=True)

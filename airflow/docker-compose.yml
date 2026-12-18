@@ -1,0 +1,28 @@
+# Airflow en local : docker compose -f airflow/docker-compose.yml up --build
+# Interface sur http://localhost:8080 (sans mot de passe, accessible depuis cette machine seulement).
+#
+# Un seul conteneur en mode « standalone » (planificateur, API, processeur de DAG, base SQLite) :
+# suffisant pour ce projet, et léger sur un portable. Le dépôt est monté en lecture seule pour
+# les DAG et src/pipeline ; les étapes ML tournent sur une copie propre de main dans le volume.
+services:
+  airflow:
+    build:
+      context: ..
+      dockerfile: airflow/Dockerfile
+    image: stackoverflow-airflow
+    command: standalone
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file:
+      - path: .env          # GITHUB_TOKEN, STACKEXCHANGE_KEY… (voir .env.example)
+        required: false
+    environment:
+      # Interface locale sans connexion : le port n'est ouvert que sur 127.0.0.1.
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
+    volumes:
+      - ..:/opt/project:ro
+      - airflow-home:/opt/airflow
+    restart: unless-stopped
+
+volumes:
+  airflow-home:   # base Airflow, journaux, copies de travail, modèles candidats, cache

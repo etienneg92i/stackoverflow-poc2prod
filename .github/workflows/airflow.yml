@@ -1,0 +1,73 @@
+# Vérifie l'orchestration Airflow (airflow/, src/pipeline/) :
+# - dags : les DAG se chargent, puis stackoverflow_retrain tourne pour de vrai (baseline seul,
+#   sans publication) sur le code de la PR ;
+# - image : l'image airflow/Dockerfile se construit et ses deux environnements fonctionnent.
+name: Airflow
+
+on:
+  pull_request:
+    paths: ["airflow/**", "src/**", "data/**", "requirements-ml.*", "requirements-dev.lock",
+            ".github/workflows/airflow.yml"]
+  push:
+    branches: [main]
+    paths: ["airflow/**", "src/**", "requirements-ml.*", ".github/workflows/airflow.yml"]
+  workflow_dispatch:
+
+env:
+  AIRFLOW_VERSION: "3.4.1"
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  dags:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AIRFLOW_HOME: ${{ github.workspace }}/../airflow-home
+      AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/airflow/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      PYTHONPATH: ${{ github.workspace }}
+      SO_PYTHON: ${{ github.workspace }}/../ml/bin/python
+      SO_WORKDIR: ${{ github.workspace }}/../so-work
+      SO_REPO_URL: ${{ github.workspace }}   # les étapes ML tournent sur le code de la PR
+      SO_REPO_REF: ci-test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements-*.lock
+      - name: Installer Airflow et l'environnement ML
+        run: |
+          pip install "apache-airflow==${AIRFLOW_VERSION}" pandas pytest \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
+          python -m venv ../ml
+          ../ml/bin/pip install --require-hashes --only-binary ":all:" -r requirements-dev.lock
+      - name: Les DAG se chargent
+        run: |
+          airflow db migrate
+          python -m pytest -q tests/test_dags.py
+      - name: Run complet de stackoverflow_retrain (baseline, sans publication)
+        run: |
+          git branch ci-test HEAD
+          airflow dags test stackoverflow_retrain \
+            -c '{"force": true, "train_bert": false, "publish": false}'
+          verdict=$(ls ../so-work/runs/stackoverflow_retrain/*/verdict_baseline.json)
+          python -c "import json,sys; v=json.load(open(sys.argv[1])); print(v['report']); assert v['promote']" "$verdict"
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: docker build -f airflow/Dockerfile -t stackoverflow-airflow .
+      - name: Les deux environnements fonctionnent
+        run: |
+          docker run --rm -v "$PWD:/opt/project:ro" stackoverflow-airflow bash -c '
+            set -e
+            airflow version
+            python -c "import src.pipeline.workspace, pandas"
+            $SO_PYTHON -c "import sklearn, torch, transformers, onnxruntime; print(sklearn.__version__, torch.__version__)"
+            airflow db migrate >/dev/null
+            airflow dags list'

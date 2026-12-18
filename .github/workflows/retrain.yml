@@ -1,18 +1,18 @@
-# Réentraînement du modèle baseline quand les données changent.
+# Contrôle des PR de données, et promotion manuelle du baseline.
 #
 # - PR qui touche data/ : valide les données, entraîne un candidat, le compare au modèle en
 #   production sur le même jeu de test et poste le rapport en commentaire. Rien n'est commité.
-# - Push sur main (PR de données fusionnée) ou lancement manuel : même chose puis, si le
-#   candidat ne régresse pas, ouvre une PR « Nouveau modèle baseline » avec les fichiers du
-#   modèle. La fusionner déclenche la CI, puis le redéploiement Render.
+# - Lancement manuel : même chose puis, si le candidat ne régresse pas, ouvre une PR
+#   « Nouveau modèle baseline » avec les fichiers du modèle.
+#
+# Après la fusion d'une PR de données, c'est le DAG Airflow stackoverflow_retrain qui
+# réentraîne et propose les nouveaux modèles (baseline et BERT, voir airflow/README.md).
+# Le lancement manuel sert quand Airflow ne tourne pas.
 name: Retrain
 
 on:
   pull_request:
     paths: ["data/**", "src/data.py", "src/train_baseline.py", "src/evaluate.py", "src/validate_data.py"]
-  push:
-    branches: [main]
-    paths: ["data/**", "src/data.py", "src/train_baseline.py"]
   workflow_dispatch:
 
 concurrency:

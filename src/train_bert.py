@@ -1,6 +1,11 @@
-"""Modèle 2 : fine-tuning de BERT pour la classification titre -> tag."""
+"""Modèle 2 : fine-tuning de BERT pour la classification titre -> tag.
+
+    python -m src.train_bert                    # -> models/girard_etienne_bert/ + bert_metrics.json
+    python -m src.train_bert --out candidate    # candidat, sans toucher à models/
+"""
 import argparse
 import json
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -10,7 +15,7 @@ from torch.utils.data import DataLoader, TensorDataset
 from transformers import (AutoModelForSequenceClassification, AutoTokenizer,
                           get_linear_schedule_with_warmup)
 
-from src.data import MODELS_DIR, SEED, load_dataset, split
+from src.data import MODELS_DIR, SEED, fingerprint, load_dataset, split
 from src.evaluate import evaluate
 
 MAX_LEN = 48  # les titres dépassent rarement ~30 tokens
@@ -40,6 +45,7 @@ def main():
     p.add_argument("--model-name", default="bert-base-uncased",
                    help="ex. distilbert-base-uncased pour aller ~2x plus vite sur CPU")
     p.add_argument("--epochs", type=int, default=6)
+    p.add_argument("--out", type=Path, default=MODELS_DIR, help="dossier de sortie")
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--lr", type=float, default=5e-5)
     p.add_argument("--no-class-weights", action="store_true",
@@ -108,15 +114,16 @@ def main():
         "epochs": args.epochs,
         "class_weights": weights is not None,
         "data": {"n_train": len(train), "n_test": len(test),
-                 "train_sources": sorted(train["source"].unique())},
+                 "train_sources": sorted(train["source"].unique()),
+                 "fingerprint": fingerprint()},
     })
     print({k: metrics[k] for k in ("accuracy", "f1_macro", "f1_weighted")})
 
-    out_dir = MODELS_DIR / "girard_etienne_bert"
+    out_dir = args.out / "girard_etienne_bert"
     out_dir.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(out_dir)
     tokenizer.save_pretrained(out_dir)
-    (MODELS_DIR / "bert_metrics.json").write_text(json.dumps(metrics, indent=2))
+    (args.out / "bert_metrics.json").write_text(json.dumps(metrics, indent=2))
     print("Modèle sauvegardé dans", out_dir)
 
 
