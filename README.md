@@ -8,11 +8,19 @@ stratifié par fichier source. Voir « Données et réentraînement » plus bas.
 
 ## Modèles
 
-| Modèle | Accuracy | F1 macro |
-|---|---|---|
-| TF-IDF (mots + caractères) + régression logistique | 0.60 | 0.54 |
-| BERT v1 (`bert-base-uncased`, 4 epochs) | 0.57 | 0.46 |
-| BERT v2 (`bert-base-uncased`, 6 epochs + poids par classe) | 0.57 | 0.53 |
+Accuracy / F1 macro sur le jeu de test actuel : 1063 titres, dont 654 de 2009 et 409 de 2026.
+
+| Modèle | Données d'entraînement | Global | 2009 | 2026 |
+|---|---|---|---|---|
+| TF-IDF (mots + caractères) + régression logistique | 2009 + 2026 | **0.58** / **0.53** | **0.59** / **0.55** | **0.56** / **0.31** |
+| BERT v1 (`bert-base-uncased`, 4 epochs) | 2009 | 0.49 / 0.39 | 0.58 / 0.46 | 0.36 / 0.21 |
+| BERT v2 (`bert-base-uncased`, 6 epochs + poids par classe) | 2009 | 0.50 / 0.47 | 0.57 / 0.53 | 0.38 / 0.22 |
+| BERT v2 en ONNX int8 (servi en ligne) | 2009 | 0.49 / 0.46 | 0.56 / 0.52 | 0.37 / 0.21 |
+
+Le baseline est réentraîné automatiquement quand des données sont ajoutées (voir « Données et
+réentraînement »). BERT ne l'est pas : il n'a vu que les données 2009, d'où son retard sur les
+questions 2026. Sur les seules données 2009, les deux approches sont proches. Avant l'ajout des
+données 2026, le baseline faisait 0.60 / 0.54 sur 2009, mais seulement 0.35 / 0.21 sur 2026.
 
 ## Modèles livrés
 
@@ -184,7 +192,7 @@ Pour tenir dans 512 Mo, l'image de l'API n'installe ni torch ni scikit-learn
 - **BERT** : exporté en ONNX et quantifié en int8 par
   [src/export_onnx.py](src/export_onnx.py), puis servi par `onnxruntime` + `tokenizers`.
   Les projections de sortie des FFN restent en fp32 : 195 Mo au lieu de 438, même tag que le
-  modèle d'origine sur 95 % du jeu de test, accuracy 0.56 (contre 0.57), F1 macro 0.52 (contre 0.53).
+  modèle d'origine sur 95 % du jeu de test 2009, accuracy 0.56 (contre 0.57), F1 macro 0.52 (contre 0.53).
   Tout quantifier donnerait 110 Mo mais seulement 83 % d'accord.
 
 ```bash
