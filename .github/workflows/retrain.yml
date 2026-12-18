@@ -22,6 +22,7 @@ concurrency:
 permissions:
   contents: write        # pousser la branche du nouveau modèle
   pull-requests: write   # commenter / ouvrir la PR
+  actions: write         # lancer la CI sur la branche du nouveau modèle
 
 jobs:
   retrain:
@@ -64,7 +65,7 @@ jobs:
         if: env.PROMOTE == 'true'
         run: cp candidate/girard_etienne_baseline.joblib candidate/baseline_portable.npz candidate/baseline_metrics.json models/
 
-      # Les PR ouvertes par GITHUB_TOKEN ne déclenchent pas la CI : on teste ici avec le nouveau modèle.
+      # Test rapide avant d'ouvrir la PR ; la CI complète (dont l'image Docker) est lancée ensuite.
       - name: Tests avec le nouveau modèle
         if: env.PROMOTE == 'true'
         run: pytest -q
@@ -85,10 +86,14 @@ jobs:
           git add models/
           git commit -m "Retrain baseline model on current data (run ${{ github.run_id }})"
           git push origin "$BRANCH"
+          # Les événements créés par GITHUB_TOKEN ne déclenchent pas de workflow, sauf workflow_dispatch :
+          # on lance donc la CI explicitement. Ses checks s'affichent sur la PR (même commit).
+          gh workflow run ci.yml --ref "$BRANCH"
           {
             cat report.md
             echo
             echo "Entraîné par le run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} (tests passés avec ce modèle)."
+            echo "La CI (tests + image Docker) est lancée sur cette branche par le même run : attendre qu'elle passe avant de fusionner."
           } > pr_body.md
           if ! gh pr create --base main --head "$BRANCH" --title "Nouveau modèle baseline (run ${{ github.run_id }})" --body-file pr_body.md; then
             url="${{ github.server_url }}/${{ github.repository }}/compare/main...$BRANCH?expand=1"

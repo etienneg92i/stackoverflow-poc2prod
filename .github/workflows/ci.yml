@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Lancé par retrain.yml sur la branche du nouveau modèle : une PR ouverte avec GITHUB_TOKEN
+  # ne déclenche pas l'événement pull_request (run vide en échec, 0 job).
+  workflow_dispatch:
 
 jobs:
   test:
