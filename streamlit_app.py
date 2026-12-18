@@ -8,6 +8,7 @@ Si API_URL est défini mais que l'API ne répond pas, l'app bascule sur les mod�
 import html
 import math
 import os
+import time
 from pathlib import Path
 
 import altair as alt
@@ -15,6 +16,8 @@ import pandas as pd
 import streamlit as st
 
 API_URL = os.environ.get("API_URL", "").strip().rstrip("/")
+WAKE_TIMEOUT = 75          # s : sur le plan gratuit de Render, l'API met ~30-60 s à sortir de veille
+RETRY_AFTER = 30           # s : en mode secours, on retente l'API au plus toutes les 30 s
 MAX_TITLES = 1000          # par lot dans l'interface
 API_CHUNK = 100            # limite de l'API par requête
 LOW_CONFIDENCE = 0.40
@@ -67,7 +70,7 @@ class ApiBackend:
             raise BackendError("réponse inattendue (le service démarre peut-être).") from e
 
     def health(self):
-        return self._call("GET", "/health", timeout=15)
+        return self._call("GET", "/health", timeout=WAKE_TIMEOUT)
 
     def models(self):
         return self._call("GET", "/models")
@@ -106,33 +109,57 @@ class LocalBackend:
         return predict_tags_batch(titles, model, top_k)
 
 
-# ttl : si l'API dormait au premier appel, on retente la connexion quelques minutes plus tard.
-@st.cache_resource(ttl=180, show_spinner="Connexion au service de prédiction…")
+@st.cache_resource(ttl=600, show_spinner="Connexion à l'API (si elle dormait : jusqu'à 1 min)…")
+def _connect(api_url: str) -> ApiBackend:
+    """API joignable, ou BackendError. Un échec n'est pas mis en cache : on retentera."""
+    api = ApiBackend(api_url)
+    api.health()
+    return api
+
+
+@st.cache_resource
+def _failures() -> dict:
+    """Dernier échec de connexion par URL : (instant, message), partagé entre les sessions."""
+    return {}
+
+
 def get_backend(api_url: str):
-    """Renvoie (backend, message d'avertissement éventuel)."""
-    if api_url:
-        api = ApiBackend(api_url)
-        try:
-            api.health()
-            return api, None
-        except BackendError as e:
-            return LocalBackend(), f"API injoignable ({api_url}) : {e} Modèles locaux utilisés."
-    return LocalBackend(), None
+    """Renvoie (backend, message d'avertissement éventuel).
+
+    Si l'API ne répond pas (le plus souvent : elle sort de veille), on utilise les modèles
+    locaux, mais on la retente dès RETRY_AFTER secondes plus tard au lieu de rester en
+    mode secours.
+    """
+    if not api_url:
+        return LocalBackend(), None
+    failed = _failures().get(api_url)
+    if failed and time.monotonic() - failed[0] < RETRY_AFTER:
+        return LocalBackend(), failed[1]
+    try:
+        api = _connect(api_url)
+    except BackendError as e:
+        msg = f"API injoignable ({api_url}) : {e} Modèles locaux utilisés."
+        _failures()[api_url] = (time.monotonic(), msg)
+        return LocalBackend(), msg
+    _failures().pop(api_url, None)
+    return api, None
 
 
+# Les caches sont séparés par mode (`key`) : un résultat du mode secours ne doit pas
+# survivre au retour de l'API (BERT afficherait « Non déployé »).
 @st.cache_data(ttl=300, show_spinner=False)
-def fetch_models(api_url: str):
-    return get_backend(api_url)[0].models()
+def fetch_models(_backend, key: str):
+    return _backend.models()
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def fetch_tags(api_url: str):
-    return get_backend(api_url)[0].tags()
+def fetch_tags(_backend, key: str):
+    return _backend.tags()
 
 
 @st.cache_data(max_entries=1000, show_spinner=False)
-def predict(titles: tuple[str, ...], model: str, top_k: int, api_url: str = API_URL):
-    return get_backend(api_url)[0].predict(list(titles), model, top_k)
+def predict(titles: tuple[str, ...], model: str, top_k: int, key: str = ""):
+    return BACKEND.predict(list(titles), model, top_k)
 
 
 # ---------------------------------------------------------------- composants visuels
@@ -235,8 +262,9 @@ st.set_page_config(page_title="StackOverflow Tag Predictor", page_icon=":materia
 st.html(f"<style>{CSS.read_text(encoding='utf-8')}</style>")
 
 backend, warning = get_backend(API_URL)
+BACKEND, BACKEND_KEY = backend, f"{backend.mode}:{API_URL}"
 try:
-    models = {m["id"]: m for m in fetch_models(API_URL)}
+    models = {m["id"]: m for m in fetch_models(backend, BACKEND_KEY)}
 except BackendError as e:
     st.error(f"Impossible de récupérer la liste des modèles : {e}")
     st.stop()
@@ -257,6 +285,10 @@ with st.sidebar:
         state = ("#257de0", "#d9e8fa", "Mode local", "Modèles chargés dans l'application.")
     raw(f"""<div class="status" style="--c:{state[0]};--halo:{state[1]}">
             <span class="pulse"></span><div><b>{state[2]}</b>{state[3]}</div></div>""")
+    if warning and st.button("Réessayer l'API", key="retry_api", icon=":material/refresh:",
+                             width="stretch"):
+        _failures().clear()
+        st.rerun()
     st.write("")
     st.markdown("**Modèles servis**")
     for m in available:
@@ -320,7 +352,7 @@ with tab_single:
         results = {}
         with st.spinner("Prédiction…"):
             for m in to_run:
-                r = run_or_error(predict, (title,), m, top_k)
+                r = run_or_error(predict, (title,), m, top_k, BACKEND_KEY)
                 if r:
                     results[m] = r[0]
 
@@ -385,7 +417,7 @@ with tab_batch:
                            width="stretch")
     if go:
         with st.spinner("Classement en cours…"):
-            preds = run_or_error(predict, tuple(titles), batch_model, 3)
+            preds = run_or_error(predict, tuple(titles), batch_model, 3, BACKEND_KEY)
         if preds:
             st.session_state.batch = pd.DataFrame({
                 "titre": titles,
@@ -449,7 +481,7 @@ with tab_models:
 
     with st.container(key="card-tags"):
         try:
-            tag_list = fetch_tags(API_URL)
+            tag_list = fetch_tags(backend, BACKEND_KEY)
             raw(f'<p class="card-title">Les {len(tag_list)} tags reconnus</p>')
             raw('<div class="tags">' + "".join(f"<span>{esc(t)}</span>" for t in tag_list)
                 + "</div>")

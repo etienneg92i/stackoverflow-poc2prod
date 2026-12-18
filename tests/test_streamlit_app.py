@@ -42,3 +42,15 @@ def test_falls_back_to_local_models_when_api_is_down(monkeypatch):
     at.text_input(key="title").set_value("Java NullPointerException when calling method").run()
     assert not at.exception, at.exception
     assert any("tag-big" in m.value and "java" in m.value for m in at.markdown)
+
+
+def test_fallback_is_retried_when_the_api_comes_back(monkeypatch):
+    """Après un échec (API en veille), l'app ne reste pas bloquée en mode secours."""
+    monkeypatch.setenv("API_URL", "http://127.0.0.1:9")
+    at = run_app()
+    assert any("API injoignable" in m.value for m in at.markdown)
+    assert at.button(key="retry_api")
+    # « Réessayer » vide l'échec mémorisé : l'app retente l'API au lieu d'attendre.
+    at.button(key="retry_api").click().run()
+    assert not at.exception, at.exception
+    assert any("API injoignable" in m.value for m in at.markdown)   # toujours fermée ici
